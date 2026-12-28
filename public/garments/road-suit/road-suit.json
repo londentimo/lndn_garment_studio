@@ -1,0 +1,160 @@
+{
+  "schemaVersion": 1,
+  "id": "road-suit",
+  "label": "Road suit",
+  "category": "Suits",
+  "model": "road-suit.glb",
+  "thumbnail": "road-suit-thumbnail.png",
+  "units": "meters",
+  "assetVersion": "1.0-road-suit-graphic-fidelity",
+  "coordinateSystem": {
+    "up": "+Y",
+    "front": "+Z",
+    "wearerLeft": "+X",
+    "wearerRight": "-X"
+  },
+  "projection": {
+    "method": "orthographic-dual-projection",
+    "frontViewDirection": [
+      0,
+      0,
+      -1
+    ],
+    "backViewDirection": [
+      0,
+      0,
+      1
+    ],
+    "frontImageXDirection": [
+      1,
+      0,
+      0
+    ],
+    "backImageXDirection": [
+      -1,
+      0,
+      0
+    ],
+    "imageYDirection": [
+      0,
+      -1,
+      0
+    ],
+    "modelBounds": {
+      "x": [
+        -0.2749484181404114,
+        0.2749485373497009
+      ],
+      "y": [
+        0.020427647978067398,
+        0.9396122097969055
+      ],
+      "z": [
+        -0.13062812387943268,
+        0.11506015807390213
+      ]
+    },
+    "defaultFit": "contain-silhouette",
+    "notes": "Legacy fallback only; calibrated atlas is preferred."
+  },
+  "regions": [
+    {
+      "id": "body",
+      "material": "Fabric_Torso"
+    },
+    {
+      "id": "left-sleeve",
+      "material": "Fabric_WearerLeftSleeve"
+    },
+    {
+      "id": "right-sleeve",
+      "material": "Fabric_WearerRightSleeve"
+    },
+    {
+      "id": "collar",
+      "material": "Fabric_Collar"
+    },
+    {
+      "id": "shorts",
+      "material": "Fabric_Shorts"
+    },
+    {
+      "id": "left-leg",
+      "material": "Fabric_WearerLeftLeg"
+    },
+    {
+      "id": "right-leg",
+      "material": "Fabric_WearerRightLeg"
+    },
+    {
+      "id": "left-leg-gripper",
+      "material": "Fabric_WearerLeftLegGripper"
+    },
+    {
+      "id": "right-leg-gripper",
+      "material": "Fabric_WearerRightLegGripper"
+    },
+    {
+      "id": "back-pocket",
+      "material": "Fabric_BackPocket"
+    },
+    {
+      "id": "inner-shorts",
+      "material": "Fabric_InnerShorts",
+      "projectArtwork": false,
+      "defaultColor": "#231f20"
+    },
+    {
+      "id": "interior",
+      "material": "Fabric_Interior",
+      "projectArtwork": false,
+      "defaultColor": "#231f20"
+    }
+  ],
+  "detailPrefix": "Detail_",
+  "zipperDetailPrefix": "Detail_Zipper",
+  "pocketDetailPrefix": "Detail_Pocket",
+  "fabricDefaults": {
+    "upper": "#eee7dc",
+    "shorts": "#231f20",
+    "innerShorts": "#231f20",
+    "interior": "#231f20"
+  },
+  "statistics": {
+    "fabricVertices": 26354,
+    "fabricPolygons": 26360,
+    "glbTriangles": 56248
+  },
+  "status": "original short-sleeve visualization mesh; not production sewing pattern or fit simulation",
+  "templateMapping": {
+    "enabled": true,
+    "method": "calibrated-template-atlas",
+    "calibration": "road-suit-template-calibration.json",
+    "templateId": "road-suit-illustrator-template-v1",
+    "atlasViewBox": [
+      0,
+      0,
+      847.38,
+      811.42
+    ],
+    "atlasWidth": 2048,
+    "atlasHeight": 1961,
+    "frontArtworkBounds": [
+      22.87926,
+      116.36096,
+      401.0932,
+      756.06381
+    ],
+    "backArtworkBounds": [
+      452.50092,
+      121.44469,
+      817.7217,
+      761.14755
+    ],
+    "uvAttribute": "TEXCOORD_1",
+    "panelUvAttribute": "TEXCOORD_0",
+    "textureFlipY": false,
+    "fallback": "base-fabric-color",
+    "status": "verified exported GLB with actual supplied Illustrator artwork in Blender; not tested in browser."
+  }
+}
