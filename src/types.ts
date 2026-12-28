@@ -75,6 +75,7 @@ export interface GarmentConfig {
   projection: GarmentProjection
   regions: GarmentRegion[]
   detailPrefix: string
+  assetVersion?: string
   templateMapping?: TemplateMapping
 }
 

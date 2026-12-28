@@ -32,6 +32,11 @@ function assetUrl(path: string): string {
   return `${import.meta.env.BASE_URL}${path.replace(/^\//, '')}`
 }
 
+function withAssetVersion(url: string, version?: string): string {
+  if (!version) return url
+  return `${url}${url.includes('?') ? '&' : '?'}v=${encodeURIComponent(version)}`
+}
+
 function regionLabel(id: string): string {
   return REGION_LABELS[id] ?? id.replace(/-/g, ' ')
 }
@@ -47,12 +52,12 @@ function normalizeRegion(region: RawRegion): GarmentRegion {
   }
 }
 
-export function garmentAssetUrl(garmentId: string, fileName: string): string {
-  return assetUrl(`garments/${garmentId}/${fileName}`)
+export function garmentAssetUrl(garmentId: string, fileName: string, version?: string): string {
+  return withAssetVersion(assetUrl(`garments/${garmentId}/${fileName}`), version)
 }
 
 export async function loadGarmentIndex(): Promise<GarmentSummary[]> {
-  const response = await fetch(assetUrl('garments/index.json'))
+  const response = await fetch(assetUrl('garments/index.json'), { cache: 'no-store' })
   if (!response.ok) {
     throw new Error('The garment library could not be loaded.')
   }
@@ -66,9 +71,9 @@ export async function loadGarmentIndex(): Promise<GarmentSummary[]> {
         id: config.id,
         label: config.label,
         category: config.category,
-        thumbnailUrl: garmentAssetUrl(config.id, config.thumbnail),
-        configUrl: garmentAssetUrl(config.id, `${config.id}.json`),
-        modelUrl: garmentAssetUrl(config.id, config.model),
+        thumbnailUrl: garmentAssetUrl(config.id, config.thumbnail, config.assetVersion),
+        configUrl: garmentAssetUrl(config.id, `${config.id}.json`, config.assetVersion),
+        modelUrl: garmentAssetUrl(config.id, config.model, config.assetVersion),
       })
     } catch {
       // Skip garments whose assets are not actually available.
@@ -79,7 +84,7 @@ export async function loadGarmentIndex(): Promise<GarmentSummary[]> {
 }
 
 export async function loadGarmentConfig(id: string): Promise<GarmentConfig> {
-  const response = await fetch(garmentAssetUrl(id, `${id}.json`))
+  const response = await fetch(garmentAssetUrl(id, `${id}.json`), { cache: 'no-store' })
   if (!response.ok) {
     throw new Error(`Garment configuration for ${id} is missing.`)
   }
