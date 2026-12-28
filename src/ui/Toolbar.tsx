@@ -1,19 +1,20 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useStudio } from '../state/StudioContext'
+import { DownloadIcon, FullscreenIcon, MoonIcon, SunIcon } from './icons'
 
 export function Toolbar() {
-  const {
-    background,
-    setBackground,
-    sidebarOpen,
-    setSidebarOpen,
-    exporting,
-    exportPng,
-    exportError,
-    viewMode,
-    setViewMode,
-  } = useStudio()
+  const { background, setBackground, exporting, exportPng, exportError, viewMode, setViewMode } = useStudio()
   const [exportMenuOpen, setExportMenuOpen] = useState(false)
+  const exportRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!exportMenuOpen) return
+    const close = (event: PointerEvent) => {
+      if (!exportRef.current?.contains(event.target as Node)) setExportMenuOpen(false)
+    }
+    document.addEventListener('pointerdown', close)
+    return () => document.removeEventListener('pointerdown', close)
+  }, [exportMenuOpen])
 
   const toggleFullscreen = async () => {
     const el = document.documentElement
@@ -21,82 +22,84 @@ export function Toolbar() {
     else await document.exitFullscreen()
   }
 
+  const exportAndClose = (size: 2048 | 4096, transparent: boolean) => {
+    setExportMenuOpen(false)
+    void exportPng(size, transparent)
+  }
+
   return (
-    <header className="toolbar">
-      <div className="toolbar-start">
-        <button
-          type="button"
-          className="icon-btn"
-          onClick={() => setSidebarOpen(!sidebarOpen)}
-          aria-label={sidebarOpen ? 'Collapse sidebar' : 'Expand sidebar'}
-        >
-          <span className="icon-bars" aria-hidden />
-        </button>
-        <span className="app-name">LNDN Garment Studio</span>
+    <header className="header">
+      <div className="brand">
+        <div className="mark">LNDN</div>
+        <div className="brand-divider" />
+        <div className="brand-name">Garment Studio</div>
       </div>
-      <div className="toolbar-end">
-        <div className="segmented" role="group" aria-label="Preview background">
+      <div className="header-actions">
+        <div className="segment" role="group" aria-label="Preview background">
           <button
             type="button"
             className={background === 'light' ? 'active' : ''}
-            onClick={() => setBackground('light')}
             aria-pressed={background === 'light'}
+            onClick={() => setBackground('light')}
           >
+            <SunIcon />
             Light
           </button>
           <button
             type="button"
             className={background === 'dark' ? 'active' : ''}
-            onClick={() => setBackground('dark')}
             aria-pressed={background === 'dark'}
+            onClick={() => setBackground('dark')}
           >
+            <MoonIcon />
             Dark
           </button>
         </div>
-        <div className="segmented" role="group" aria-label="Lighting mode">
+        <div className="segment" role="group" aria-label="Rendering mode">
           <button
             type="button"
             className={viewMode === 'studio' ? 'active' : ''}
-            onClick={() => setViewMode('studio')}
             aria-pressed={viewMode === 'studio'}
+            onClick={() => setViewMode('studio')}
           >
             Studio
           </button>
           <button
             type="button"
             className={viewMode === 'color-check' ? 'active' : ''}
-            onClick={() => setViewMode('color-check')}
             aria-pressed={viewMode === 'color-check'}
+            onClick={() => setViewMode('color-check')}
           >
             Color check
           </button>
         </div>
-        <button type="button" className="text-btn" onClick={() => void toggleFullscreen()}>
-          Fullscreen
+        <button type="button" className="icon-btn" title="Fullscreen" aria-label="Fullscreen" onClick={() => void toggleFullscreen()}>
+          <FullscreenIcon />
         </button>
-        <div className="export-wrap">
+        <div className="export-wrap" ref={exportRef}>
           <button
             type="button"
-            className="primary-btn"
+            className="primary"
             disabled={exporting}
-            onClick={() => setExportMenuOpen((v) => !v)}
             aria-expanded={exportMenuOpen}
             aria-haspopup="menu"
+            onClick={() => setExportMenuOpen((open) => !open)}
           >
+            <DownloadIcon />
             {exporting ? 'Exporting…' : 'Export PNG'}
           </button>
           {exportMenuOpen ? (
             <div className="export-menu" role="menu">
-              <button type="button" role="menuitem" onClick={() => void exportPng(2048, false)}>
+              <button type="button" role="menuitem" onClick={() => exportAndClose(2048, false)}>
                 2048 px — preview background
               </button>
-              <button type="button" role="menuitem" onClick={() => void exportPng(4096, false)}>
+              <button type="button" role="menuitem" onClick={() => exportAndClose(4096, false)}>
                 4096 px — preview background
               </button>
-              <button type="button" role="menuitem" onClick={() => void exportPng(2048, true)}>
+              <button type="button" role="menuitem" onClick={() => exportAndClose(2048, true)}>
                 2048 px — transparent
               </button>
-              <button type="button" role="menuitem" onClick={() => void exportPng(4096, true)}>
+              <button type="button" role="menuitem" onClick={() => exportAndClose(4096, true)}>
                 4096 px — transparent
               </button>
             </div>

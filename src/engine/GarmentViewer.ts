@@ -374,6 +374,24 @@ export class GarmentViewer {
     this.setCameraPreset('front-quarter')
   }
 
+  getZoom(): number {
+    return this.camera.zoom
+  }
+
+  adjustZoom(direction: 1 | -1): number {
+    const factor = direction > 0 ? 1.12 : 1 / 1.12
+    const next = Math.min(this.controls.maxZoom, Math.max(this.controls.minZoom, this.camera.zoom * factor))
+    this.camera.zoom = next
+    this.camera.updateProjectionMatrix()
+    return next
+  }
+
+  onCameraChange(listener: () => void): () => void {
+    const handler = () => listener()
+    this.controls.addEventListener('change', handler)
+    return () => this.controls.removeEventListener('change', handler)
+  }
+
   getNearestPreset(): CameraPreset {
     const offset = this.camera.position.clone().sub(this.controls.target)
     const spherical = new THREE.Spherical().setFromVector3(offset)

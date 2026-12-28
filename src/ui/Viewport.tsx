@@ -1,20 +1,32 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { GarmentViewer } from '../engine/GarmentViewer'
 import { useStudio } from '../state/StudioContext'
 import { CAMERA_PRESET_LABELS, type CameraPreset } from '../types'
+import { EyeIcon, MinusIcon, MoveIcon, PlusIcon, ResetIcon, RotateIcon } from './icons'
 
 const PRESETS: CameraPreset[] = ['front', 'front-quarter', 'side', 'back-quarter', 'back']
+
+const VIEW_LABELS: Record<CameraPreset, string> = {
+  front: 'Front',
+  'front-quarter': 'Front three-quarter',
+  side: 'Side',
+  'back-quarter': 'Back three-quarter',
+  back: 'Back',
+}
 
 export function Viewport() {
   const studio = useStudio()
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  const [zoom, setZoom] = useState(1)
 
   useEffect(() => {
     const canvas = canvasRef.current
     if (!canvas || !studio.webglAvailable) return
     const viewer = new GarmentViewer(canvas)
     studio.setViewer(viewer)
+    const stop = viewer.onCameraChange(() => setZoom(viewer.getZoom()))
     return () => {
+      stop()
       viewer.dispose()
       studio.setViewer(null)
     }
@@ -22,8 +34,13 @@ export function Viewport() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [studio.webglAvailable])
 
+  const changeZoom = (direction: 1 | -1) => {
+    const next = studio.viewer?.adjustZoom(direction)
+    if (next) setZoom(next)
+  }
+
   return (
-    <div className={`viewport-shell bg-${studio.background}`}>
+    <section className={`canvas bg-${studio.background}`} aria-label="Garment preview">
       {!studio.webglAvailable ? (
         <div className="viewport-fallback">
           <p>WebGL is required to preview garments.</p>
@@ -31,6 +48,21 @@ export function Viewport() {
       ) : (
         <canvas ref={canvasRef} className="viewport-canvas" aria-label="3D garment preview" />
       )}
+      <div className="canvas-top">
+        <div className="view-label">
+          <EyeIcon />
+          {VIEW_LABELS[studio.cameraPreset]}
+        </div>
+        <div className="zoom" aria-label="Preview zoom">
+          <button type="button" aria-label="Zoom out" onClick={() => changeZoom(-1)}>
+            <MinusIcon />
+          </button>
+          <span>{Math.round(zoom * 100)}%</span>
+          <button type="button" aria-label="Zoom in" onClick={() => changeZoom(1)}>
+            <PlusIcon />
+          </button>
+        </div>
+      </div>
       {studio.modelLoading ? <div className="viewport-status">Loading garment</div> : null}
       {studio.modelError ? (
         <div className="viewport-status error">
@@ -53,8 +85,9 @@ export function Viewport() {
       ) : null}
       {studio.exporting ? <div className="viewport-status">Preparing PNG</div> : null}
       {studio.exportError ? <div className="viewport-status error">{studio.exportError}</div> : null}
-      <div className="viewport-controls">
-        <div className="seg" role="group" aria-label="Camera presets">
+      <p className="hint">Drag to rotate · Scroll to zoom</p>
+      <div className="canvas-bottom">
+        <div className="view-toolbar" role="toolbar" aria-label="Camera views">
           {PRESETS.map((preset) => (
             <button
               key={preset}
@@ -66,25 +99,38 @@ export function Viewport() {
               {CAMERA_PRESET_LABELS[preset]}
             </button>
           ))}
-        </div>
-        <div className="seg">
-          <button type="button" onClick={() => studio.resetCamera()}>
-            Reset
-          </button>
+          <span className="divider" aria-hidden="true" />
           <button
             type="button"
-            className={studio.autoRotate ? 'active' : ''}
+            className={`icon-btn${studio.autoRotate ? ' active' : ''}`}
+            title="Auto rotate"
+            aria-label="Auto rotate"
             aria-pressed={studio.autoRotate}
             onClick={() => studio.setAutoRotate(!studio.autoRotate)}
           >
-            Rotate
+            <RotateIcon />
           </button>
           <button
             type="button"
+            className="icon-btn"
+            title="Reset view"
+            aria-label="Reset view"
+            onClick={() => {
+              studio.resetCamera()
+              setZoom(1)
+            }}
+          >
+            <ResetIcon />
+          </button>
+          <span className="divider" aria-hidden="true" />
+          <button
+            type="button"
             className={studio.alignmentVisible ? 'active' : ''}
+            title="Alignment mode"
             aria-pressed={studio.alignmentVisible}
             onClick={() => studio.setAlignmentVisible(!studio.alignmentVisible)}
           >
+            <MoveIcon />
             Align
           </button>
           <button
@@ -97,6 +143,6 @@ export function Viewport() {
           </button>
         </div>
       </div>
-    </div>
+    </section>
   )
 }
