@@ -1,6 +1,6 @@
 import { detectFabricColor } from './color'
 import { detectArtworkLandmarks } from './landmarks'
-import { cloneCanvas } from './loadImage'
+import { cloneCanvas, cropCanvasPixels } from './loadImage'
 import type { ArtworkAdjustments, PreparedArtwork } from '../types'
 
 interface Bounds {
@@ -30,6 +30,27 @@ function hasUsefulAlpha(image: ImageData): boolean {
     if (data[i] < 250) transparent += 1
   }
   return transparent > total * 0.002
+}
+
+function hasTransparentBackground(image: ImageData): boolean {
+  const { data, width, height } = image
+  let samples = 0
+  let transparent = 0
+  const consider = (x: number, y: number) => {
+    samples += 1
+    if (data[(y * width + x) * 4 + 3] < 18) transparent += 1
+  }
+
+  for (let x = 0; x < width; x += Math.max(1, Math.floor(width / 48))) {
+    consider(x, 0)
+    consider(x, height - 1)
+  }
+  for (let y = 0; y < height; y += Math.max(1, Math.floor(height / 48))) {
+    consider(0, y)
+    consider(width - 1, y)
+  }
+
+  return samples > 0 && transparent > samples * 0.4
 }
 
 function colorDistance(
@@ -115,7 +136,6 @@ function punchInteriorBackgroundHoles(image: ImageData, tolerance: number): void
   const visited = new Uint8Array(width * height)
   const bounds = contentBounds(image, 8)
   const largeHole = Math.max(900, Math.floor(width * height * 0.004))
-  const collarMin = Math.max(80, Math.floor(width * height * 0.00004))
 
   for (let start = 0; start < width * height; start += 1) {
     if (visited[start]) continue
@@ -164,50 +184,18 @@ function punchInteriorBackgroundHoles(image: ImageData, tolerance: number): void
       }
     }
 
-    if (!touchesArtwork || component.length < collarMin) continue
+    if (!touchesArtwork || !bounds || component.length < largeHole) continue
 
     const cx = sumX / component.length
     const cy = sumY / component.length
     const inCollarZone =
-      bounds !== null &&
-      cy <= bounds.minY + (bounds.maxY - bounds.minY) * 0.24 &&
-      cx >= bounds.minX + (bounds.maxX - bounds.minX) * 0.28 &&
-      cx <= bounds.minX + (bounds.maxX - bounds.minX) * 0.72
+      cy <= bounds.minY + (bounds.maxY - bounds.minY) * 0.28 &&
+      cx >= bounds.minX + (bounds.maxX - bounds.minX) * 0.22 &&
+      cx <= bounds.minX + (bounds.maxX - bounds.minX) * 0.78
 
-    if (component.length >= largeHole || inCollarZone) {
+    // Punch only large enclosed collar openings. White logos stay intact.
+    if (inCollarZone) {
       for (const idx of component) data[idx * 4 + 3] = 0
-    }
-  }
-}
-
-function defringeLightEdges(image: ImageData, bg: { r: number; g: number; b: number }): void {
-  const { data, width, height } = image
-  for (let pass = 0; pass < 2; pass += 1) {
-    const alpha = new Uint8Array(width * height)
-    for (let i = 0; i < width * height; i += 1) alpha[i] = data[i * 4 + 3]
-
-    for (let y = 0; y < height; y += 1) {
-      for (let x = 0; x < width; x += 1) {
-        const idx = y * width + x
-        if (alpha[idx] < 8) continue
-        let transparentNeighbors = 0
-        for (let oy = -1; oy <= 1; oy += 1) {
-          for (let ox = -1; ox <= 1; ox += 1) {
-            if (ox === 0 && oy === 0) continue
-            const nx = x + ox
-            const ny = y + oy
-            if (nx < 0 || ny < 0 || nx >= width || ny >= height || alpha[ny * width + nx] < 8) {
-              transparentNeighbors += 1
-            }
-          }
-        }
-        if (transparentNeighbors === 0) continue
-        const i = idx * 4
-        const dist = colorDistance(data, i, bg.r, bg.g, bg.b)
-        if (dist < 58 || transparentNeighbors >= 3) {
-          data[i + 3] = dist < 36 ? 0 : Math.round(data[i + 3] * Math.min(1, (dist - 24) / 48))
-        }
-      }
     }
   }
 }
@@ -264,23 +252,7 @@ function cropCanvas(source: HTMLCanvasElement, bounds: Bounds, padding = 2): HTM
   const minY = Math.max(0, bounds.minY - padding)
   const maxX = Math.min(source.width - 1, bounds.maxX + padding)
   const maxY = Math.min(source.height - 1, bounds.maxY + padding)
-  const canvas = document.createElement('canvas')
-  canvas.width = Math.max(1, maxX - minX + 1)
-  canvas.height = Math.max(1, maxY - minY + 1)
-  const ctx = canvas.getContext('2d')
-  if (!ctx) throw new Error('Canvas is unavailable in this browser.')
-  ctx.drawImage(
-    source,
-    minX,
-    minY,
-    canvas.width,
-    canvas.height,
-    0,
-    0,
-    canvas.width,
-    canvas.height,
-  )
-  return canvas
+  return cropCanvasPixels(source, minX, minY, maxX - minX + 1, maxY - minY + 1)
 }
 
 function prepareWorkingCanvas(
@@ -290,20 +262,17 @@ function prepareWorkingCanvas(
   const working = cloneCanvas(original)
   const image = getImageData(working)
   const usedAlpha = hasUsefulAlpha(image)
+  const transparentBackground = hasTransparentBackground(image)
 
-  const background = sampleBackground(image)
-  if (!usedAlpha && adjustments.backgroundRemoval) {
-    floodFillBackground(image, adjustments.backgroundTolerance)
-    punchInteriorBackgroundHoles(image, adjustments.backgroundTolerance)
-    defringeLightEdges(image, background)
-    dilateOpaqueColor(image)
-    putImageData(working, image)
-  } else if (usedAlpha && adjustments.backgroundRemoval) {
-    punchInteriorBackgroundHoles(image, adjustments.backgroundTolerance)
-    defringeLightEdges(image, background)
-    dilateOpaqueColor(image)
-    putImageData(working, image)
+  // Transparent uploads already carry authored alpha. Keep original RGB/alpha.
+  if (!adjustments.backgroundRemoval || transparentBackground) {
+    return { canvas: working, usedAlpha }
   }
+
+  floodFillBackground(image, adjustments.backgroundTolerance)
+  punchInteriorBackgroundHoles(image, adjustments.backgroundTolerance)
+  dilateOpaqueColor(image)
+  putImageData(working, image)
 
   return { canvas: working, usedAlpha }
 }

@@ -93,11 +93,22 @@ export function canvasToObjectUrl(canvas: HTMLCanvasElement): Promise<string> {
 }
 
 export function cloneCanvas(source: HTMLCanvasElement): HTMLCanvasElement {
+  return cropCanvasPixels(source, 0, 0, source.width, source.height)
+}
+
+export function cropCanvasPixels(
+  source: HTMLCanvasElement,
+  minX: number,
+  minY: number,
+  width: number,
+  height: number,
+): HTMLCanvasElement {
   const canvas = document.createElement('canvas')
-  canvas.width = source.width
-  canvas.height = source.height
+  canvas.width = Math.max(1, width)
+  canvas.height = Math.max(1, height)
+  const sourceCtx = source.getContext('2d', { willReadFrequently: true })
   const ctx = canvas.getContext('2d')
-  if (!ctx) throw new Error('Canvas is unavailable in this browser.')
-  ctx.drawImage(source, 0, 0)
+  if (!sourceCtx || !ctx) throw new Error('Canvas is unavailable in this browser.')
+  ctx.putImageData(sourceCtx.getImageData(minX, minY, canvas.width, canvas.height), 0, 0)
   return canvas
 }

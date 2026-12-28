@@ -352,11 +352,12 @@ export class GarmentViewer {
   }
 
   setViewMode(mode: ViewMode): void {
-    if (mode === 'color-check') {
-      this.hemi.intensity = 1.55
-      this.key.intensity = 0.18
-      this.fill.intensity = 0.12
-      this.rim.intensity = 0.05
+    const colorCheck = mode === 'color-check'
+    if (colorCheck) {
+      this.hemi.intensity = 1
+      this.key.intensity = 0
+      this.fill.intensity = 0
+      this.rim.intensity = 0
       this.key.castShadow = false
     } else {
       this.hemi.intensity = 1.05
@@ -364,6 +365,12 @@ export class GarmentViewer {
       this.fill.intensity = 0.55
       this.rim.intensity = 0.38
       this.key.castShadow = false
+    }
+    if (this.uniforms) this.uniforms.uColorCheck.value = colorCheck ? 1 : 0
+    if (!this.garment) return
+    for (const material of this.garment.fabricMaterials) {
+      const localUniforms = material.userData.projectionUniforms as ProjectionUniforms | undefined
+      if (localUniforms) localUniforms.uColorCheck.value = colorCheck ? 1 : 0
     }
   }
 

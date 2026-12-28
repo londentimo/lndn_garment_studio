@@ -444,24 +444,39 @@ function PlacementControls({
             display={`${adjustments.rotation}°`}
             onChange={(value) => updateAdjustments(side, { rotation: value })}
           />
-          <RangeControl
-            id={`${side}-tolerance`}
-            label="Background removal"
-            value={adjustments.backgroundTolerance}
-            min={4}
-            max={80}
-            step={1}
-            display={String(adjustments.backgroundTolerance)}
-            onChange={(value) => updateAdjustments(side, { backgroundTolerance: value })}
-          />
-          <label className="check-row">
-            <input
-              type="checkbox"
-              checked={adjustments.backgroundRemoval}
-              onChange={(event) => updateAdjustments(side, { backgroundRemoval: event.target.checked })}
+          <div className="bg-mode">
+            <span>Background removal</span>
+            <div className="segment" role="group" aria-label="Background removal">
+              <button
+                type="button"
+                className={adjustments.backgroundRemoval ? 'active' : ''}
+                aria-pressed={adjustments.backgroundRemoval}
+                onClick={() => updateAdjustments(side, { backgroundRemoval: true })}
+              >
+                Auto
+              </button>
+              <button
+                type="button"
+                className={!adjustments.backgroundRemoval ? 'active' : ''}
+                aria-pressed={!adjustments.backgroundRemoval}
+                onClick={() => updateAdjustments(side, { backgroundRemoval: false })}
+              >
+                Off
+              </button>
+            </div>
+          </div>
+          {adjustments.backgroundRemoval ? (
+            <RangeControl
+              id={`${side}-tolerance`}
+              label="Removal tolerance"
+              value={adjustments.backgroundTolerance}
+              min={4}
+              max={80}
+              step={1}
+              display={String(adjustments.backgroundTolerance)}
+              onChange={(value) => updateAdjustments(side, { backgroundTolerance: value })}
             />
-            Remove background automatically
-          </label>
+          ) : null}
           <button type="button" className="text-btn restore-btn" onClick={() => void restoreArtwork(side)}>
             Restore original
           </button>
