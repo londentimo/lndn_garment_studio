@@ -105,8 +105,8 @@
     "fabricPolygons": 22760,
     "glbTriangles": 48524
   },
-  "status": "original v0.2 template-aligned visualization mesh; not production sewing pattern or fit simulation",
-  "assetVersion": "0.2-template-calibrated",
+  "status": "original v0.2 template-aligned visualization geometry with v0.3 revised graphic-preserving UV atlas; not production sewing pattern or fit simulation",
+  "assetVersion": "0.3-graphic-fidelity",
   "templateMapping": {
     "enabled": true,
     "method": "calibrated-template-atlas",
@@ -136,6 +136,7 @@
     "panelUvAttribute": "TEXCOORD_0",
     "textureFlipY": false,
     "fallback": "base-fabric-color",
-    "status": "initial fixed-template calibrated mapping; verified with original asymmetric test artwork, not yet with designers actual exported artwork in browser"
+    "status": "v0.3 graphic-preserving mapping, verified by rendering actual front/back LNDN artwork on reimported GLB in Blender; browser integration not verified",
+    "mappingVersion": "0.3-graphic-fidelity"
   }
 }
