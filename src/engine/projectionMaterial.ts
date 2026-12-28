@@ -42,6 +42,7 @@ export interface ProjectionUniforms {
   uPanelMap: { value: THREE.Texture | null }
   uHasPanel: { value: number }
   uUseAtlas: { value: number }
+  uColorCheck: { value: number }
   uModelY: { value: THREE.Vector4 }
   uModelY2: { value: THREE.Vector3 }
   uModelX: { value: THREE.Vector4 }
@@ -80,6 +81,7 @@ const FRAGMENT_PARS = `
 varying vec3 vGarmentWorldPos;
 varying vec3 vGarmentWorldNormal;
 varying vec2 vGarmentUv;
+uniform float uColorCheck;
 uniform sampler2D uFrontMap;
 uniform sampler2D uBackMap;
 uniform sampler2D uFrontBands;
@@ -286,8 +288,14 @@ if (uUseAtlas > 0.5 && uProjectArtwork > 0.5) {
   diffuseColor.rgb = gl_FrontFacing ? diffuseColor.rgb : uInteriorColor;
 }
 
-if (!gl_FrontFacing && uProjectArtwork > 0.5) {
+if (!gl_FrontFacing && uProjectArtwork > 0.5 && uColorCheck < 0.5) {
   diffuseColor.rgb = mix(uInteriorColor, diffuseColor.rgb, 0.18);
+}
+`
+
+const FRAGMENT_COLOR_CHECK = `
+if (uColorCheck > 0.5) {
+  gl_FragColor = vec4(diffuseColor.rgb, diffuseColor.a);
 }
 `
 
@@ -327,6 +335,7 @@ export function createProjectionUniforms(config: GarmentConfig): ProjectionUnifo
     uPanelMap: { value: null },
     uHasPanel: { value: 0 },
     uUseAtlas: { value: 0 },
+    uColorCheck: { value: 0 },
     uModelY: { value: new THREE.Vector4(0.819, 0.701, 0.676, 0.461) },
     uModelY2: { value: new THREE.Vector3(0.109, 0.004, 0.04) },
     uModelX: { value: new THREE.Vector4(-0.181, 0.182, -0.092, 0.094) },
@@ -356,6 +365,7 @@ export function cloneProjectionUniforms(
     uPanelMap: { value: null },
     uHasPanel: { value: 0 },
     uUseAtlas: { value: 0 },
+    uColorCheck: { value: uniforms.uColorCheck.value },
   }
 }
 
@@ -376,9 +386,10 @@ export function applyProjectionShader(
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\n${FRAGMENT_PARS}`)
       .replace('#include <color_fragment>', `#include <color_fragment>\n${FRAGMENT_APPLY}`)
+      .replace('#include <opaque_fragment>', `#include <opaque_fragment>\n${FRAGMENT_COLOR_CHECK}`)
   }
   material.customProgramCacheKey = () =>
-    `garment-projection-v23-${projectArtwork ? 'ext' : 'int'}-${regionKind}`
+    `garment-projection-v24-${projectArtwork ? 'ext' : 'int'}-${regionKind}`
   material.needsUpdate = true
   material.userData.projectionUniforms = localUniforms
   return localUniforms

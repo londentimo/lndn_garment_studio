@@ -182,9 +182,10 @@ function cropBounds(source: HTMLCanvasElement, bounds: Bounds, padding = 2): HTM
   const canvas = document.createElement('canvas')
   canvas.width = Math.max(1, maxX - minX + 1)
   canvas.height = Math.max(1, maxY - minY + 1)
+  const sourceCtx = source.getContext('2d', { willReadFrequently: true })
   const ctx = canvas.getContext('2d')
-  if (!ctx) throw new Error('Canvas is unavailable in this browser.')
-  ctx.drawImage(source, minX, minY, canvas.width, canvas.height, 0, 0, canvas.width, canvas.height)
+  if (!sourceCtx || !ctx) throw new Error('Canvas is unavailable in this browser.')
+  ctx.putImageData(sourceCtx.getImageData(minX, minY, canvas.width, canvas.height), 0, 0)
   return canvas
 }
 
