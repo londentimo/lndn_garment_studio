@@ -45,8 +45,8 @@
         0.30139896273612976
       ],
       "y": [
-        0.004439561627805233,
-        0.8194808959960938
+        0.007762168534100056,
+        0.8249809145927429
       ],
       "z": [
         -0.11515075713396072,
@@ -105,5 +105,37 @@
     "fabricPolygons": 22760,
     "glbTriangles": 48524
   },
-  "status": "original prototype garment mesh, not production sewing pattern or fit simulation"
+  "status": "original v0.2 template-aligned visualization mesh; not production sewing pattern or fit simulation",
+  "assetVersion": "0.2-template-calibrated",
+  "templateMapping": {
+    "enabled": true,
+    "method": "calibrated-template-atlas",
+    "calibration": "wind-jacket-template-calibration.json",
+    "templateId": "wind-jacket-illustrator-template-v1",
+    "atlasViewBox": [
+      0,
+      0,
+      437.1,
+      280.63
+    ],
+    "atlasWidth": 2048,
+    "atlasHeight": 1315,
+    "frontArtworkBounds": [
+      8.7001,
+      8.36,
+      198.79,
+      272.4
+    ],
+    "backArtworkBounds": [
+      232.6517,
+      7.88,
+      427.308,
+      271.4204
+    ],
+    "uvAttribute": "TEXCOORD_1",
+    "panelUvAttribute": "TEXCOORD_0",
+    "textureFlipY": false,
+    "fallback": "base-fabric-color",
+    "status": "initial fixed-template calibrated mapping; verified with original asymmetric test artwork, not yet with designers actual exported artwork in browser"
+  }
 }
