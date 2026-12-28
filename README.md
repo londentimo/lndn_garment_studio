@@ -67,7 +67,7 @@ See `WIND-JACKET-README.md` for wind-jacket–specific notes.
 ## Workflow
 
 1. Select a garment (only items with available assets appear).
-2. Upload front and/or back artwork (PNG, JPEG, WebP, SVG). On the wind jacket, a full Illustrator artboard export with both views can also be uploaded as a template.
+2. Upload front and/or back artwork (PNG, JPEG, WebP, SVG). On the wind jacket, a full two-view template export is split into front and back silhouettes and processed with the same crop, background-removal, and placement pipeline as separate uploads.
 3. Adjust base fabric color, placement, and optional panel overrides.
 4. Inspect with camera presets; export PNG at 2048 or 4096 px.
 
@@ -75,7 +75,7 @@ Uploaded images stay in the browser; nothing is sent to a server.
 
 ## Known limitations
 
-- **Template atlas mapping** is used for the calibrated wind jacket. Front and back artwork are composited into the Illustrator atlas and sampled with the mesh `TEXCOORD_1` channel. A full two-view artboard export can be used directly.
+- **Template atlas mapping** is used for the calibrated wind jacket. Front and back artwork are composited into the Illustrator atlas and sampled with the mesh `TEXCOORD_1` channel. A full two-view export is extracted into those same front and back views before atlas placement. Use the Atlas control to inspect the generated texture.
 - **Projection fallback** remains available for artwork that does not match the calibrated template, and for garments without a template atlas.
 - **Side surfaces** still depend on the baked front/back ownership in the atlas. Graphics cannot be guaranteed to join exactly around a sleeve or body side; panel artwork remains useful for those seams.
 - **Photographic references** (models wearing jackets) are not ideal inputs—use flat illustrations with transparent backgrounds when possible. Opaque photos use boundary flood-fill removal, collar-hole punching, and light-edge cleanup.

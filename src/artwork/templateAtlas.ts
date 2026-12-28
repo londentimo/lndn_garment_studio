@@ -9,6 +9,11 @@ function atlasAspect(mapping: TemplateMapping): number {
   return mapping.atlasViewBox[2] / Math.max(mapping.atlasViewBox[3], 0.0001)
 }
 
+function isBackgroundSample(data: Uint8ClampedArray, index: number): boolean {
+  if (data[index + 3] < 18) return true
+  return data[index] > 245 && data[index + 1] > 245 && data[index + 2] > 245
+}
+
 function contentMasses(canvas: HTMLCanvasElement): { left: number; right: number } {
   const ctx = canvas.getContext('2d', { willReadFrequently: true })
   if (!ctx) return { left: 0, right: 0 }
@@ -18,7 +23,7 @@ function contentMasses(canvas: HTMLCanvasElement): { left: number; right: number
   const mid = Math.floor(width / 2)
   for (let y = 0; y < height; y += 2) {
     for (let x = 0; x < width; x += 2) {
-      if (data[(y * width + x) * 4 + 3] < 18) continue
+      if (isBackgroundSample(data, (y * width + x) * 4)) continue
       if (x < mid) left += 1
       else right += 1
     }
@@ -28,10 +33,11 @@ function contentMasses(canvas: HTMLCanvasElement): { left: number; right: number
 
 export function isFullTemplateArtboard(canvas: HTMLCanvasElement, mapping: TemplateMapping): boolean {
   const aspect = canvas.width / Math.max(canvas.height, 1)
-  const target = atlasAspect(mapping)
-  if (Math.abs(aspect - target) / target > 0.08) return false
+  if (aspect < 1.15) return false
   const masses = contentMasses(canvas)
-  return masses.left > 40 && masses.right > 40
+  if (masses.left <= 40 || masses.right <= 40) return false
+  const target = atlasAspect(mapping)
+  return Math.abs(aspect - target) / target <= 0.2 || aspect >= 1.35
 }
 
 export function looksLikeTemplateView(canvas: HTMLCanvasElement): boolean {
@@ -95,7 +101,7 @@ function drawPlacedView(
 export function composeTemplateAtlas(options: {
   mapping: TemplateMapping
   fabricColor: string
-  templateCanvas: HTMLCanvasElement | null
+  templateCanvas?: HTMLCanvasElement | null
   front: AtlasPlacement | null
   back: AtlasPlacement | null
 }): HTMLCanvasElement {
@@ -108,11 +114,6 @@ export function composeTemplateAtlas(options: {
   if (!ctx) throw new Error('Canvas is unavailable in this browser.')
   ctx.fillStyle = options.fabricColor
   ctx.fillRect(0, 0, width, height)
-
-  if (options.templateCanvas) {
-    ctx.drawImage(options.templateCanvas, 0, 0, width, height)
-    return canvas
-  }
 
   if (options.front) {
     drawPlacedView(ctx, options.front, svgRectToPixels(options.mapping.frontArtworkBounds, options.mapping, width, height))

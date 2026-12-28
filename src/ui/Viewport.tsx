@@ -42,8 +42,14 @@ export function Viewport() {
           ) : null}
         </div>
       ) : null}
-      {studio.front.processing || studio.back.processing ? (
+      {studio.front.processing || studio.back.processing || studio.template.processing ? (
         <div className="viewport-status">Processing artwork</div>
+      ) : null}
+      {studio.atlasDebugVisible && studio.atlasPreviewUrl ? (
+        <div className="atlas-debug" aria-label="Generated texture atlas">
+          <div className="atlas-debug-label">Texture atlas</div>
+          <img src={studio.atlasPreviewUrl} alt="Generated texture atlas" />
+        </div>
       ) : null}
       {studio.exporting ? <div className="viewport-status">Preparing PNG</div> : null}
       {studio.exportError ? <div className="viewport-status error">{studio.exportError}</div> : null}
@@ -80,6 +86,14 @@ export function Viewport() {
             onClick={() => studio.setAlignmentVisible(!studio.alignmentVisible)}
           >
             Align
+          </button>
+          <button
+            type="button"
+            className={studio.atlasDebugVisible ? 'active' : ''}
+            aria-pressed={studio.atlasDebugVisible}
+            onClick={() => studio.setAtlasDebugVisible(!studio.atlasDebugVisible)}
+          >
+            Atlas
           </button>
         </div>
       </div>

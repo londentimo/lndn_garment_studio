@@ -10,7 +10,8 @@ import {
 } from 'react'
 import { detectFabricColor, normalizeHex } from '../artwork/color'
 import { fileToCanvas, canvasToObjectUrl } from '../artwork/loadImage'
-import { prepareArtwork, prepareAtlasSource, yieldToBrowser } from '../artwork/prepare'
+import { extractTemplateViews } from '../artwork/extractTemplateViews'
+import { prepareArtwork, yieldToBrowser } from '../artwork/prepare'
 import {
   composeTemplateAtlas,
   isFullTemplateArtboard,
@@ -52,6 +53,8 @@ interface StudioContextValue {
   back: ArtworkSlotState
   template: ArtworkSlotState
   mappingMode: 'atlas' | 'projection'
+  atlasPreviewUrl: string | null
+  atlasDebugVisible: boolean
   panels: PanelArtworkState[]
   panelsOpen: boolean
   adjustmentsOpen: boolean
@@ -84,6 +87,7 @@ interface StudioContextValue {
   setPanelsOpen: (open: boolean) => void
   setAdjustmentsOpen: (open: boolean) => void
   setAlignmentVisible: (visible: boolean) => void
+  setAtlasDebugVisible: (visible: boolean) => void
   uploadPanel: (regionId: string, file: File) => Promise<void>
   removePanel: (regionId: string) => void
   exportPng: (size: 2048 | 4096, transparent: boolean) => Promise<void>
@@ -118,6 +122,10 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     back: null,
     template: null,
   })
+  const extractedFromTemplate = useRef<{ front: boolean; back: boolean }>({
+    front: false,
+    back: false,
+  })
   const [garments, setGarments] = useState<GarmentSummary[]>([])
   const [garment, setGarment] = useState<GarmentConfig | null>(null)
   const [garmentId, setGarmentId] = useState<string | null>(null)
@@ -138,6 +146,8 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   const [back, setBack] = useState<ArtworkSlotState>(emptySlot)
   const [template, setTemplate] = useState<ArtworkSlotState>(emptySlot)
   const [mappingMode, setMappingMode] = useState<'atlas' | 'projection'>('projection')
+  const [atlasPreviewUrl, setAtlasPreviewUrl] = useState<string | null>(null)
+  const [atlasDebugVisible, setAtlasDebugVisibleState] = useState(false)
   const [panels, setPanels] = useState<PanelArtworkState[]>([])
   const [panelsOpen, setPanelsOpen] = useState(false)
   const [adjustmentsOpen, setAdjustmentsOpen] = useState(false)
@@ -163,12 +173,11 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     (
       nextFront: ArtworkSlotState,
       nextBack: ArtworkSlotState,
-      nextTemplate: ArtworkSlotState,
       color: string,
     ) => {
       if (!viewer) return
       const useAtlas = shouldUseTemplateAtlas(garment?.templateMapping, {
-        templateCanvas: nextTemplate.prepared?.canvas ?? originals.current.template,
+        templateCanvas: null,
         frontCanvas: nextFront.prepared?.canvas ?? null,
         backCanvas: nextBack.prepared?.canvas ?? null,
         hasUv1: viewer.hasTemplateUv(),
@@ -178,9 +187,6 @@ export function StudioProvider({ children }: { children: ReactNode }) {
         const atlas = composeTemplateAtlas({
           mapping: garment.templateMapping,
           fabricColor: color,
-          templateCanvas: originals.current.template
-            ? prepareAtlasSource(originals.current.template, nextTemplate.adjustments)
-            : null,
           front: nextFront.prepared
             ? { canvas: nextFront.prepared.canvas, adjustments: nextFront.adjustments }
             : null,
@@ -189,9 +195,19 @@ export function StudioProvider({ children }: { children: ReactNode }) {
             : null,
         })
         viewer.setTemplateAtlas(atlas)
+        void canvasToObjectUrl(atlas).then((url) => {
+          setAtlasPreviewUrl((current) => {
+            if (current) URL.revokeObjectURL(current)
+            return url
+          })
+        })
         return
       }
       viewer.setTemplateAtlas(null)
+      setAtlasPreviewUrl((current) => {
+        if (current) URL.revokeObjectURL(current)
+        return null
+      })
       viewer.setArtwork(
         'front',
         nextFront.prepared?.canvas ?? null,
@@ -258,7 +274,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
         viewer.setZipperVisible(zipperVisible)
         viewer.setArtwork('front', front.prepared?.canvas ?? null, front.adjustments, front.prepared?.sleeveBands ?? null, front.prepared?.landmarks ?? null)
         viewer.setArtwork('back', back.prepared?.canvas ?? null, back.adjustments, back.prepared?.sleeveBands ?? null, back.prepared?.landmarks ?? null)
-        syncMapping(front, back, template, fabricColor)
+        syncMapping(front, back, fabricColor)
         viewer.setAlignmentVisible(alignmentVisible)
       }
     } catch (error) {
@@ -284,7 +300,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
         viewer.setZipperVisible(zipperVisible)
         viewer.setArtwork('front', front.prepared?.canvas ?? null, front.adjustments, front.prepared?.sleeveBands ?? null, front.prepared?.landmarks ?? null)
         viewer.setArtwork('back', back.prepared?.canvas ?? null, back.adjustments, back.prepared?.sleeveBands ?? null, back.prepared?.landmarks ?? null)
-        syncMapping(front, back, template, fabricColor)
+        syncMapping(front, back, fabricColor)
         viewer.setAlignmentVisible(alignmentVisible)
         setModelError(null)
       })
@@ -330,7 +346,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
         const nextFront = side === 'front' ? next : front
         const nextBack = side === 'back' ? next : back
         const color = autoColor ? prepared.detectedColor : fabricColor
-        syncMapping(nextFront, nextBack, template, color)
+        syncMapping(nextFront, nextBack, color)
         return next
       })
       if (autoColor) {
@@ -352,71 +368,90 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     }
   }
 
+  const slotFromPrepared = async (
+    fileName: string,
+    originalUrl: string,
+    prepared: ReturnType<typeof prepareArtwork>,
+  ): Promise<ArtworkSlotState> => {
+    const thumbnailUrl = await canvasToObjectUrl(prepared.canvas)
+    return {
+      fileName,
+      originalUrl,
+      thumbnailUrl,
+      prepared,
+      adjustments: { ...DEFAULT_ADJUSTMENTS },
+      processing: false,
+      error: null,
+    }
+  }
+
   const uploadTemplate = async (file: File) => {
     setTemplate((current) => ({ ...current, processing: true, error: null }))
+    setFront((current) => ({ ...current, processing: true, error: null }))
+    setBack((current) => ({ ...current, processing: true, error: null }))
     try {
       const canvas = await fileToCanvas(file)
+      const extracted = extractTemplateViews(canvas)
+      await yieldToBrowser()
+      const frontPrepared = prepareArtwork(extracted.front, DEFAULT_ADJUSTMENTS)
+      const backPrepared = prepareArtwork(extracted.back, DEFAULT_ADJUSTMENTS)
       const originalUrl = URL.createObjectURL(file)
+      const frontOriginalUrl = await canvasToObjectUrl(extracted.front)
+      const backOriginalUrl = await canvasToObjectUrl(extracted.back)
+      const templateThumbnailUrl = await canvasToObjectUrl(canvas)
+      const nextFront = await slotFromPrepared(`${file.name} · front`, frontOriginalUrl, frontPrepared)
+      const nextBack = await slotFromPrepared(`${file.name} · back`, backOriginalUrl, backPrepared)
+      const color = autoColor ? frontPrepared.detectedColor : fabricColor
+
       originals.current.template = canvas
-      const preparedCanvas = prepareAtlasSource(canvas, template.adjustments)
-      const thumbnailUrl = await canvasToObjectUrl(preparedCanvas)
-      const ctx = preparedCanvas.getContext('2d', { willReadFrequently: true })
-      const detected = ctx
-        ? detectFabricColor(ctx.getImageData(0, 0, preparedCanvas.width, preparedCanvas.height))
-        : fabricColor
+      originals.current.front = extracted.front
+      originals.current.back = extracted.back
+      extractedFromTemplate.current = { front: true, back: true }
+
+      setFront((current) => {
+        revokeSlot(current)
+        return nextFront
+      })
+      setBack((current) => {
+        revokeSlot(current)
+        return nextBack
+      })
       setTemplate((current) => {
-        if (current.originalUrl) URL.revokeObjectURL(current.originalUrl)
-        if (current.thumbnailUrl) URL.revokeObjectURL(current.thumbnailUrl)
-        const next = {
-          ...current,
+        revokeSlot(current)
+        return {
           fileName: file.name,
           originalUrl,
-          thumbnailUrl,
+          thumbnailUrl: templateThumbnailUrl,
           prepared: {
-            canvas: preparedCanvas,
-            width: preparedCanvas.width,
-            height: preparedCanvas.height,
-            detectedColor: detected,
-            usedAlpha: true,
-            sleeveBands: { height: 2, data: new Float32Array(8) },
-            landmarks: front.prepared?.landmarks ?? {
-              collarTop: 0,
-              collarBottom: 0.15,
-              shoulder: 0.19,
-              armpit: 0.5,
-              hemTop: 0.9,
-              hemBottom: 1,
-              cuff: 0.94,
-              torsoMinX: 0.18,
-              torsoMaxX: 0.82,
-              collarMinX: 0.36,
-              collarMaxX: 0.64,
-              leftSleeveMinX: 0.02,
-              leftSleeveMaxX: 0.18,
-              rightSleeveMinX: 0.82,
-              rightSleeveMaxX: 0.98,
-            },
+            canvas,
+            width: canvas.width,
+            height: canvas.height,
+            detectedColor: color,
+            usedAlpha: frontPrepared.usedAlpha,
+            sleeveBands: frontPrepared.sleeveBands,
+            landmarks: frontPrepared.landmarks,
           },
+          adjustments: { ...DEFAULT_ADJUSTMENTS },
           processing: false,
           error: null,
         }
-        const color = autoColor ? detected : fabricColor
-        if (autoColor) {
-          setFabricColorState(color)
-          setHexDraft(color)
-          viewer?.setFabricColor(color)
-        }
-        syncMapping(front, back, next, color)
-        return next
       })
+
+      if (autoColor) {
+        setFabricColorState(color)
+        setHexDraft(color)
+        viewer?.setFabricColor(color)
+      }
+      syncViewerArtwork('front', nextFront)
+      syncViewerArtwork('back', nextBack)
+      syncMapping(nextFront, nextBack, color)
       setZipperVisibleState(false)
       viewer?.setZipperVisible(false)
     } catch (error) {
-      setTemplate((current) => ({
-        ...current,
-        processing: false,
-        error: error instanceof Error ? error.message : 'The template could not be uploaded.',
-      }))
+      const message = error instanceof Error ? error.message : 'The template could not be uploaded.'
+      setTemplate((current) => ({ ...current, processing: false, error: message }))
+      setFront((current) => ({ ...current, processing: false }))
+      setBack((current) => ({ ...current, processing: false }))
     }
   }
 
@@ -432,6 +467,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       }
       const originalUrl = URL.createObjectURL(file)
       originals.current[side] = canvas
+      extractedFromTemplate.current[side] = false
       const current = side === 'front' ? front : back
       if (current.originalUrl) URL.revokeObjectURL(current.originalUrl)
       await processSlot(side, canvas, current.adjustments, file.name, originalUrl)
@@ -466,6 +502,8 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       back,
       template,
       mappingMode,
+      atlasPreviewUrl,
+      atlasDebugVisible,
       panels,
       panelsOpen,
       adjustmentsOpen,
@@ -483,11 +521,12 @@ export function StudioProvider({ children }: { children: ReactNode }) {
         setter((current) => {
           revokeSlot(current)
           originals.current[side] = null
+          extractedFromTemplate.current[side] = false
           const next = emptySlot()
           viewer?.setArtwork(side, null, next.adjustments, null, null)
           const nextFront = side === 'front' ? next : front
           const nextBack = side === 'back' ? next : back
-          syncMapping(nextFront, nextBack, template, fabricColor)
+          syncMapping(nextFront, nextBack, fabricColor)
           if (side === 'front' && !template.prepared) {
             setZipperVisibleState(true)
             viewer?.setZipperVisible(true)
@@ -496,12 +535,34 @@ export function StudioProvider({ children }: { children: ReactNode }) {
         })
       },
       removeTemplate: () => {
+        const clearFront = extractedFromTemplate.current.front
+        const clearBack = extractedFromTemplate.current.back
+        const nextFront = clearFront ? emptySlot() : front
+        const nextBack = clearBack ? emptySlot() : back
+        if (clearFront) {
+          setFront((current) => {
+            revokeSlot(current)
+            originals.current.front = null
+            extractedFromTemplate.current.front = false
+            viewer?.setArtwork('front', null, nextFront.adjustments, null, null)
+            return nextFront
+          })
+        }
+        if (clearBack) {
+          setBack((current) => {
+            revokeSlot(current)
+            originals.current.back = null
+            extractedFromTemplate.current.back = false
+            viewer?.setArtwork('back', null, nextBack.adjustments, null, null)
+            return nextBack
+          })
+        }
         setTemplate((current) => {
           revokeSlot(current)
           originals.current.template = null
           const next = emptySlot()
-          syncMapping(front, back, next, fabricColor)
-          if (!front.prepared) {
+          syncMapping(nextFront, nextBack, fabricColor)
+          if (!nextFront.prepared) {
             setZipperVisibleState(true)
             viewer?.setZipperVisible(true)
           }
@@ -524,7 +585,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
         viewer?.setAdjustments(side, adjustments)
         const nextFront = side === 'front' ? { ...front, adjustments } : front
         const nextBack = side === 'back' ? { ...back, adjustments } : back
-        syncMapping(nextFront, nextBack, template, fabricColor)
+        syncMapping(nextFront, nextBack, fabricColor)
         const needsReprep =
           original &&
           (patch.backgroundRemoval !== undefined || patch.backgroundTolerance !== undefined)
@@ -540,7 +601,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
         viewer?.setAdjustments(side, { ...DEFAULT_ADJUSTMENTS })
         const nextFront = side === 'front' ? { ...front, adjustments: { ...DEFAULT_ADJUSTMENTS } } : front
         const nextBack = side === 'back' ? { ...back, adjustments: { ...DEFAULT_ADJUSTMENTS } } : back
-        syncMapping(nextFront, nextBack, template, fabricColor)
+        syncMapping(nextFront, nextBack, fabricColor)
         if (original && slot.fileName && slot.originalUrl) {
           void processSlot(side, original, { ...DEFAULT_ADJUSTMENTS }, slot.fileName, slot.originalUrl)
         }
@@ -558,7 +619,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
         viewer?.setAdjustments(side, adjustments)
         const nextFront = side === 'front' ? { ...front, adjustments } : front
         const nextBack = side === 'back' ? { ...back, adjustments } : back
-        syncMapping(nextFront, nextBack, template, fabricColor)
+        syncMapping(nextFront, nextBack, fabricColor)
       },
       setFabricColor: (hex) => {
         const normalized = normalizeHex(hex)
@@ -567,7 +628,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
         setFabricColorState(normalized)
         setHexDraft(normalized)
         viewer?.setFabricColor(normalized)
-        syncMapping(front, back, template, normalized)
+        syncMapping(front, back, normalized)
       },
       setHexDraft,
       commitHex: () => {
@@ -579,7 +640,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
         setAutoColorState(false)
         setFabricColorState(normalized)
         viewer?.setFabricColor(normalized)
-        syncMapping(front, back, template, normalized)
+        syncMapping(front, back, normalized)
       },
       setAutoColor: (enabled) => {
         setAutoColorState(enabled)
@@ -592,11 +653,11 @@ export function StudioProvider({ children }: { children: ReactNode }) {
           setFabricColorState(color)
           setHexDraft(color)
           viewer?.setFabricColor(color)
-          syncMapping(front, back, template, color)
+          syncMapping(front, back, color)
         }
       },
       detectColorFromArtwork: () => {
-        const canvas = template.prepared?.canvas ?? front.prepared?.canvas ?? back.prepared?.canvas
+        const canvas = front.prepared?.canvas ?? back.prepared?.canvas ?? template.prepared?.canvas
         if (!canvas) return
         const ctx = canvas.getContext('2d', { willReadFrequently: true })
         if (!ctx) return
@@ -604,7 +665,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
         setFabricColorState(color)
         setHexDraft(color)
         viewer?.setFabricColor(color)
-        syncMapping(front, back, template, color)
+        syncMapping(front, back, color)
       },
       setBackground: (next) => {
         setBackgroundState(next)
@@ -639,6 +700,9 @@ export function StudioProvider({ children }: { children: ReactNode }) {
           setCameraPresetState('front')
           viewer?.setCameraPreset('front')
         }
+      },
+      setAtlasDebugVisible: (visible) => {
+        setAtlasDebugVisibleState(visible)
       },
       uploadPanel: async (regionId, file) => {
         try {
@@ -709,6 +773,8 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       back,
       template,
       mappingMode,
+      atlasPreviewUrl,
+      atlasDebugVisible,
       panels,
       panelsOpen,
       adjustmentsOpen,

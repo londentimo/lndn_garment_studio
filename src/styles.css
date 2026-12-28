@@ -502,6 +502,28 @@ select:focus-visible {
   color: #8a2b2b;
 }
 
+.atlas-debug {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  width: min(42vw, 420px);
+  background: rgba(247, 245, 241, 0.96);
+  border: 1px solid #d5d0c8;
+  padding: 8px;
+}
+
+.atlas-debug-label {
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+
+.atlas-debug img {
+  display: block;
+  width: 100%;
+  height: auto;
+  background: #111;
+}
+
 .export-wrap {
   position: relative;
 }
