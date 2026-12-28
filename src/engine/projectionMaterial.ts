@@ -240,13 +240,13 @@ if (uUseAtlas > 0.5 && uProjectArtwork > 0.5) {
 } else if (uProjectArtwork > 0.5) {
   vec3 worldNormal = normalize(vGarmentWorldNormal);
   if (!gl_FrontFacing) worldNormal = -worldNormal;
-  vec3 mapped = uFabricColor;
+  vec3 mapped = diffuseColor.rgb;
   bool isSleeve = uRegionKind > 0.5 && uRegionKind < 2.5;
   bool isSidePanel = uRegionKind > 3.5 && uRegionKind < 4.5;
   bool leftSleeve = uRegionKind < 1.5;
 
   if (isSidePanel) {
-    mapped = uFabricColor;
+    mapped = diffuseColor.rgb;
   } else if (isSleeve) {
     vec3 shoulder = leftSleeve ? uLeftShoulder : uRightShoulder;
     vec3 cuff = leftSleeve ? uLeftCuff : uRightCuff;
@@ -283,7 +283,7 @@ if (uUseAtlas > 0.5 && uProjectArtwork > 0.5) {
 
   diffuseColor.rgb = mapped;
 } else {
-  diffuseColor.rgb = gl_FrontFacing ? uFabricColor : uInteriorColor;
+  diffuseColor.rgb = gl_FrontFacing ? diffuseColor.rgb : uInteriorColor;
 }
 
 if (!gl_FrontFacing && uProjectArtwork > 0.5) {
@@ -351,6 +351,8 @@ export function cloneProjectionUniforms(
     ...uniforms,
     uProjectArtwork: { value: projectArtwork ? 1 : 0 },
     uRegionKind: { value: regionKind },
+    uFabricColor: { value: uniforms.uFabricColor.value.clone() },
+    uInteriorColor: { value: uniforms.uInteriorColor.value.clone() },
     uPanelMap: { value: null },
     uHasPanel: { value: 0 },
     uUseAtlas: { value: 0 },
@@ -376,7 +378,7 @@ export function applyProjectionShader(
       .replace('#include <color_fragment>', `#include <color_fragment>\n${FRAGMENT_APPLY}`)
   }
   material.customProgramCacheKey = () =>
-    `garment-projection-v22-${projectArtwork ? 'ext' : 'int'}-${regionKind}`
+    `garment-projection-v23-${projectArtwork ? 'ext' : 'int'}-${regionKind}`
   material.needsUpdate = true
   material.userData.projectionUniforms = localUniforms
   return localUniforms

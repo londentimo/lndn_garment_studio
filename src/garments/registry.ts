@@ -9,6 +9,7 @@ interface RawRegion {
   material: string
   projectArtwork?: boolean
   panelUpload?: boolean
+  defaultColor?: string
 }
 
 interface RawGarmentConfig extends Omit<GarmentConfig, 'regions'> {
@@ -26,6 +27,13 @@ const REGION_LABELS: Record<string, string> = {
   'left-side-panel': "Wearer's left side panel",
   'right-side-panel': "Wearer's right side panel",
   interior: 'Interior',
+  shorts: 'Shorts',
+  'left-leg': "Wearer's left leg",
+  'right-leg': "Wearer's right leg",
+  'left-leg-gripper': "Wearer's left leg gripper",
+  'right-leg-gripper': "Wearer's right leg gripper",
+  'back-pocket': 'Back pocket',
+  'inner-shorts': 'Inner shorts',
 }
 
 function assetUrl(path: string): string {
@@ -49,6 +57,7 @@ function normalizeRegion(region: RawRegion): GarmentRegion {
     material: region.material,
     projectArtwork: interior ? false : region.projectArtwork !== false,
     panelUpload: interior ? false : region.panelUpload !== false && region.id !== 'body',
+    defaultColor: region.defaultColor,
   }
 }
 

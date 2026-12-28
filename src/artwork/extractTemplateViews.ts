@@ -5,6 +5,11 @@ interface Bounds {
   maxY: number
 }
 
+interface Component {
+  area: number
+  bounds: Bounds
+}
+
 export interface ExtractedTemplateViews {
   front: HTMLCanvasElement
   back: HTMLCanvasElement
@@ -55,6 +60,68 @@ function isContentPixel(
   const dg = data[index + 1] - background.g
   const db = data[index + 2] - background.b
   return Math.sqrt(dr * dr + dg * dg + db * db) > 28
+}
+
+function contentMask(
+  image: ImageData,
+  background: { r: number; g: number; b: number; a: number },
+): Uint8Array {
+  const { data, width, height } = image
+  const mask = new Uint8Array(width * height)
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      if (isContentPixel(data, (y * width + x) * 4, background)) mask[y * width + x] = 1
+    }
+  }
+  return mask
+}
+
+function connectedComponents(mask: Uint8Array, width: number, height: number): Component[] {
+  const visited = new Uint8Array(mask.length)
+  const components: Component[] = []
+  const stack: number[] = []
+
+  for (let start = 0; start < mask.length; start += 1) {
+    if (!mask[start] || visited[start]) continue
+    let area = 0
+    let minX = width
+    let minY = height
+    let maxX = -1
+    let maxY = -1
+    stack.push(start)
+    visited[start] = 1
+    while (stack.length > 0) {
+      const index = stack.pop() as number
+      const x = index % width
+      const y = (index - x) / width
+      area += 1
+      if (x < minX) minX = x
+      if (y < minY) minY = y
+      if (x > maxX) maxX = x
+      if (y > maxY) maxY = y
+      const neighbors = [index - 1, index + 1, index - width, index + width]
+      for (const next of neighbors) {
+        if (next < 0 || next >= mask.length || visited[next] || !mask[next]) continue
+        const nx = next % width
+        if (Math.abs(nx - x) + Math.abs((next - nx) / width - y) !== 1) continue
+        visited[next] = 1
+        stack.push(next)
+      }
+    }
+    if (maxX >= minX && maxY >= minY) {
+      components.push({ area, bounds: { minX, minY, maxX, maxY } })
+    }
+  }
+
+  return components
+}
+
+function largestGarmentPair(components: Component[]): Component[] {
+  if (components.length === 0) return []
+  const ranked = [...components].sort((a, b) => b.area - a.area)
+  const largest = ranked[0]?.area ?? 0
+  const garments = ranked.filter((component) => component.area >= Math.max(80, largest * 0.12))
+  return garments.slice(0, 2).sort((a, b) => a.bounds.minX - b.bounds.minX)
 }
 
 function columnOccupancy(image: ImageData, background: { r: number; g: number; b: number; a: number }): number[] {
@@ -124,11 +191,18 @@ function cropBounds(source: HTMLCanvasElement, bounds: Bounds, padding = 2): HTM
 export function extractTemplateViews(source: HTMLCanvasElement): ExtractedTemplateViews {
   const image = getImageData(source)
   const background = sampleBackground(image)
+  const components = largestGarmentPair(connectedComponents(contentMask(image, background), source.width, source.height))
+
+  if (components.length >= 2) {
+    return {
+      front: cropBounds(source, components[0].bounds),
+      back: cropBounds(source, components[1].bounds),
+    }
+  }
+
   const columns = columnOccupancy(image, background)
   const minCount = Math.max(4, Math.floor(source.height * 0.01))
-  const ranges = contentRanges(columns, minCount).sort(
-    (a, b) => b.end - b.start - (a.end - a.start),
-  )
+  const ranges = contentRanges(columns, minCount).sort((a, b) => b.end - b.start - (a.end - a.start))
 
   if (ranges.length < 2) {
     throw new Error('The template image needs separate front and back garment views.')

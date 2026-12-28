@@ -8,7 +8,7 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import { detectFabricColor, normalizeHex } from '../artwork/color'
+import { detectBandColor, detectFabricColor, normalizeHex } from '../artwork/color'
 import { fileToCanvas, canvasToObjectUrl } from '../artwork/loadImage'
 import { extractTemplateViews } from '../artwork/extractTemplateViews'
 import { prepareArtwork, yieldToBrowser } from '../artwork/prepare'
@@ -47,6 +47,7 @@ interface StudioContextValue {
   autoRotate: boolean
   cameraPreset: CameraPreset
   fabricColor: string
+  lowerColor: string | null
   autoColor: boolean
   hexDraft: string
   front: ArtworkSlotState
@@ -140,6 +141,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   const [autoRotate, setAutoRotateState] = useState(false)
   const [cameraPreset, setCameraPresetState] = useState<CameraPreset>('front-quarter')
   const [fabricColor, setFabricColorState] = useState(DEFAULT_FABRIC_COLOR)
+  const [lowerColor, setLowerColorState] = useState<string | null>(null)
   const [autoColor, setAutoColorState] = useState(true)
   const [hexDraft, setHexDraft] = useState(DEFAULT_FABRIC_COLOR)
   const [front, setFront] = useState<ArtworkSlotState>(emptySlot)
@@ -155,6 +157,14 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   const [exporting, setExporting] = useState(false)
   const [exportError, setExportError] = useState<string | null>(null)
   const [viewer, setViewer] = useState<GarmentViewer | null>(null)
+  const frontRef = useRef(front)
+  const backRef = useRef(back)
+  const fabricColorRef = useRef(fabricColor)
+  const lowerColorRef = useRef(lowerColor)
+  frontRef.current = front
+  backRef.current = back
+  fabricColorRef.current = fabricColor
+  lowerColorRef.current = lowerColor
 
   const syncViewerArtwork = useCallback(
     (side: ArtworkSide, slot: ArtworkSlotState) => {
@@ -174,6 +184,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       nextFront: ArtworkSlotState,
       nextBack: ArtworkSlotState,
       color: string,
+      nextLower: string | null = lowerColor,
     ) => {
       if (!viewer) return
       const useAtlas = shouldUseTemplateAtlas(garment?.templateMapping, {
@@ -187,6 +198,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
         const atlas = composeTemplateAtlas({
           mapping: garment.templateMapping,
           fabricColor: color,
+          lowerColor: nextLower ?? garment.fabricDefaults?.shorts ?? undefined,
           front: nextFront.prepared
             ? { canvas: nextFront.prepared.canvas, adjustments: nextFront.adjustments }
             : null,
@@ -223,8 +235,45 @@ export function StudioProvider({ children }: { children: ReactNode }) {
         nextBack.prepared?.landmarks ?? null,
       )
     },
-    [garment, viewer],
+    [garment, lowerColor, viewer],
   )
+
+  const applyGarmentPalette = useCallback(
+    (config: GarmentConfig, upper: string, lower: string | null) => {
+      viewer?.setFabricPalette({
+        upper,
+        lower: lower ?? config.fabricDefaults?.shorts ?? null,
+        inner: config.fabricDefaults?.innerShorts ?? null,
+        interior: config.fabricDefaults?.interior ?? null,
+      })
+    },
+    [viewer],
+  )
+
+  const colorsFromArtwork = (canvas: HTMLCanvasElement, config: GarmentConfig | null) => {
+    const ctx = canvas.getContext('2d', { willReadFrequently: true })
+    if (!ctx) {
+      return {
+        upper: DEFAULT_FABRIC_COLOR,
+        lower: config?.fabricDefaults?.shorts ?? null,
+      }
+    }
+    const image = ctx.getImageData(0, 0, canvas.width, canvas.height)
+    if (config?.fabricDefaults?.shorts) {
+      return {
+        upper: detectBandColor(image, 0.08, 0.46),
+        lower: detectBandColor(image, 0.56, 0.94),
+      }
+    }
+    return { upper: detectFabricColor(image), lower: null }
+  }
+
+  useEffect(() => {
+    frontRef.current = front
+    backRef.current = back
+    fabricColorRef.current = fabricColor
+    lowerColorRef.current = lowerColor
+  }, [front, back, fabricColor, lowerColor])
 
   useEffect(() => {
     let cancelled = false
@@ -253,6 +302,37 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       const config = await loadGarmentConfig(id)
       const summary = (await loadGarmentIndex()).find((item) => item.id === id)
       if (!summary) throw new Error('This garment is not available.')
+      const switching = garmentId !== null && garmentId !== id
+      const nextUpper = config.fabricDefaults?.upper ?? DEFAULT_FABRIC_COLOR
+      const nextLower = config.fabricDefaults?.shorts ?? null
+      if (switching) {
+        setFront((current) => {
+          revokeSlot(current)
+          return emptySlot()
+        })
+        setBack((current) => {
+          revokeSlot(current)
+          return emptySlot()
+        })
+        setTemplate((current) => {
+          revokeSlot(current)
+          return emptySlot()
+        })
+        originals.current = { front: null, back: null, template: null }
+        extractedFromTemplate.current = { front: false, back: false }
+        frontRef.current = emptySlot()
+        backRef.current = emptySlot()
+        setCameraPresetState('front-quarter')
+        setZipperVisibleState(true)
+        viewer?.setArtwork('front', null, DEFAULT_ADJUSTMENTS, null, null)
+        viewer?.setArtwork('back', null, DEFAULT_ADJUSTMENTS, null, null)
+        viewer?.setTemplateAtlas(null)
+      }
+      fabricColorRef.current = nextUpper
+      lowerColorRef.current = nextLower
+      setFabricColorState(nextUpper)
+      setLowerColorState(nextLower)
+      setHexDraft(nextUpper)
       setGarment(config)
       setGarmentId(id)
       setPanels(
@@ -266,20 +346,8 @@ export function StudioProvider({ children }: { children: ReactNode }) {
             error: null,
           })),
       )
-      if (viewer) {
-        await viewer.loadGarment(config, summary.modelUrl)
-        viewer.setFabricColor(fabricColor)
-        viewer.setBackground(background)
-        viewer.setViewMode(viewMode)
-        viewer.setZipperVisible(zipperVisible)
-        viewer.setArtwork('front', front.prepared?.canvas ?? null, front.adjustments, front.prepared?.sleeveBands ?? null, front.prepared?.landmarks ?? null)
-        viewer.setArtwork('back', back.prepared?.canvas ?? null, back.adjustments, back.prepared?.sleeveBands ?? null, back.prepared?.landmarks ?? null)
-        syncMapping(front, back, fabricColor)
-        viewer.setAlignmentVisible(alignmentVisible)
-      }
     } catch (error) {
       setModelError(error instanceof Error ? error.message : 'The garment model could not be loaded.')
-    } finally {
       setModelLoading(false)
     }
   }
@@ -294,14 +362,17 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       .loadGarment(garment, summary.modelUrl)
       .then(() => {
         if (cancelled) return
-        viewer.setFabricColor(fabricColor)
+        const currentFront = frontRef.current
+        const currentBack = backRef.current
+        applyGarmentPalette(garment, fabricColorRef.current, lowerColorRef.current)
         viewer.setBackground(background)
         viewer.setViewMode(viewMode)
         viewer.setZipperVisible(zipperVisible)
-        viewer.setArtwork('front', front.prepared?.canvas ?? null, front.adjustments, front.prepared?.sleeveBands ?? null, front.prepared?.landmarks ?? null)
-        viewer.setArtwork('back', back.prepared?.canvas ?? null, back.adjustments, back.prepared?.sleeveBands ?? null, back.prepared?.landmarks ?? null)
-        syncMapping(front, back, fabricColor)
+        viewer.setArtwork('front', currentFront.prepared?.canvas ?? null, currentFront.adjustments, currentFront.prepared?.sleeveBands ?? null, currentFront.prepared?.landmarks ?? null)
+        viewer.setArtwork('back', currentBack.prepared?.canvas ?? null, currentBack.adjustments, currentBack.prepared?.sleeveBands ?? null, currentBack.prepared?.landmarks ?? null)
+        syncMapping(currentFront, currentBack, fabricColorRef.current, lowerColorRef.current)
         viewer.setAlignmentVisible(alignmentVisible)
+        viewer.resetCamera()
         setModelError(null)
       })
       .catch((error: unknown) => {
@@ -345,15 +416,18 @@ export function StudioProvider({ children }: { children: ReactNode }) {
         syncViewerArtwork(side, next)
         const nextFront = side === 'front' ? next : front
         const nextBack = side === 'back' ? next : back
-        const color = autoColor ? prepared.detectedColor : fabricColor
-        syncMapping(nextFront, nextBack, color)
+        const detected = colorsFromArtwork(prepared.canvas, garment)
+        const color = autoColor ? detected.upper : fabricColor
+        if (autoColor && detected.lower) setLowerColorState(detected.lower)
+        syncMapping(nextFront, nextBack, color, autoColor ? detected.lower : lowerColor)
         return next
       })
       if (autoColor) {
-        const color = prepared.detectedColor
-        setFabricColorState(color)
-        setHexDraft(color)
-        viewer?.setFabricColor(color)
+        const detected = colorsFromArtwork(prepared.canvas, garment)
+        setFabricColorState(detected.upper)
+        setHexDraft(detected.upper)
+        if (detected.lower) setLowerColorState(detected.lower)
+        if (garment) applyGarmentPalette(garment, detected.upper, detected.lower)
       }
       if (side === 'front') {
         setZipperVisibleState(false)
@@ -401,7 +475,8 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       const templateThumbnailUrl = await canvasToObjectUrl(canvas)
       const nextFront = await slotFromPrepared(`${file.name} · front`, frontOriginalUrl, frontPrepared)
       const nextBack = await slotFromPrepared(`${file.name} · back`, backOriginalUrl, backPrepared)
-      const color = autoColor ? frontPrepared.detectedColor : fabricColor
+      const detected = colorsFromArtwork(frontPrepared.canvas, garment)
+      const color = autoColor ? detected.upper : fabricColor
 
       originals.current.template = canvas
       originals.current.front = extracted.front
@@ -440,11 +515,12 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       if (autoColor) {
         setFabricColorState(color)
         setHexDraft(color)
-        viewer?.setFabricColor(color)
+        if (detected.lower) setLowerColorState(detected.lower)
+        if (garment) applyGarmentPalette(garment, color, detected.lower)
       }
       syncViewerArtwork('front', nextFront)
       syncViewerArtwork('back', nextBack)
-      syncMapping(nextFront, nextBack, color)
+      syncMapping(nextFront, nextBack, color, autoColor ? detected.lower : lowerColor)
       setZipperVisibleState(false)
       viewer?.setZipperVisible(false)
     } catch (error) {
@@ -496,6 +572,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       autoRotate,
       cameraPreset,
       fabricColor,
+      lowerColor,
       autoColor,
       hexDraft,
       front,
@@ -627,7 +704,8 @@ export function StudioProvider({ children }: { children: ReactNode }) {
         setAutoColorState(false)
         setFabricColorState(normalized)
         setHexDraft(normalized)
-        viewer?.setFabricColor(normalized)
+        if (garment) applyGarmentPalette(garment, normalized, lowerColor)
+        else viewer?.setFabricColor(normalized)
         syncMapping(front, back, normalized)
       },
       setHexDraft,
@@ -639,7 +717,8 @@ export function StudioProvider({ children }: { children: ReactNode }) {
         }
         setAutoColorState(false)
         setFabricColorState(normalized)
-        viewer?.setFabricColor(normalized)
+        if (garment) applyGarmentPalette(garment, normalized, lowerColor)
+        else viewer?.setFabricColor(normalized)
         syncMapping(front, back, normalized)
       },
       setAutoColor: (enabled) => {
@@ -647,25 +726,23 @@ export function StudioProvider({ children }: { children: ReactNode }) {
         if (enabled) {
           const canvas = front.prepared?.canvas ?? back.prepared?.canvas
           if (!canvas) return
-          const ctx = canvas.getContext('2d', { willReadFrequently: true })
-          if (!ctx) return
-          const color = detectFabricColor(ctx.getImageData(0, 0, canvas.width, canvas.height))
-          setFabricColorState(color)
-          setHexDraft(color)
-          viewer?.setFabricColor(color)
-          syncMapping(front, back, color)
+          const detected = colorsFromArtwork(canvas, garment)
+          setFabricColorState(detected.upper)
+          setHexDraft(detected.upper)
+          if (detected.lower) setLowerColorState(detected.lower)
+          if (garment) applyGarmentPalette(garment, detected.upper, detected.lower)
+          syncMapping(front, back, detected.upper)
         }
       },
       detectColorFromArtwork: () => {
         const canvas = front.prepared?.canvas ?? back.prepared?.canvas ?? template.prepared?.canvas
         if (!canvas) return
-        const ctx = canvas.getContext('2d', { willReadFrequently: true })
-        if (!ctx) return
-        const color = detectFabricColor(ctx.getImageData(0, 0, canvas.width, canvas.height))
-        setFabricColorState(color)
-        setHexDraft(color)
-        viewer?.setFabricColor(color)
-        syncMapping(front, back, color)
+        const detected = colorsFromArtwork(canvas, garment)
+        setFabricColorState(detected.upper)
+        setHexDraft(detected.upper)
+        if (detected.lower) setLowerColorState(detected.lower)
+        if (garment) applyGarmentPalette(garment, detected.upper, detected.lower)
+        syncMapping(front, back, detected.upper)
       },
       setBackground: (next) => {
         setBackgroundState(next)
@@ -767,6 +844,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       autoRotate,
       cameraPreset,
       fabricColor,
+      lowerColor,
       autoColor,
       hexDraft,
       front,

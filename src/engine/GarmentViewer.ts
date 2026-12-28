@@ -91,6 +91,9 @@ export class GarmentViewer {
   private backOverlay: THREE.Mesh | null = null
   private atlasTexture: THREE.CanvasTexture | null = null
   private fabricColor = DEFAULT_FABRIC_COLOR
+  private lowerColor: string | null = null
+  private innerColor: string | null = null
+  private interiorColor = '#8d8a84'
   private zipperVisible = true
   private frameId = 0
   private disposed = false
@@ -164,6 +167,10 @@ export class GarmentViewer {
 
   async loadGarment(config: GarmentConfig, modelUrl: string): Promise<void> {
     this.clearGarment()
+    this.fabricColor = config.fabricDefaults?.upper ?? this.fabricColor
+    this.lowerColor = config.fabricDefaults?.shorts ?? null
+    this.innerColor = config.fabricDefaults?.innerShorts ?? config.fabricDefaults?.shorts ?? null
+    this.interiorColor = config.fabricDefaults?.interior ?? '#8d8a84'
     const gltf = await this.loader.loadAsync(modelUrl)
     const root = gltf.scene
     const uniforms = createProjectionUniforms(config)
@@ -186,7 +193,7 @@ export class GarmentViewer {
         const isDetail = name.startsWith(config.detailPrefix)
         const isInterior = region ? !region.projectArtwork : name === 'Fabric_Interior'
         const std = new THREE.MeshStandardMaterial({
-          color: isDetail ? '#c8c4bc' : isInterior ? '#8d8a84' : this.fabricColor,
+          color: isDetail ? '#c8c4bc' : this.regionBaseColor(config, region, isInterior),
           roughness: isDetail ? 0.62 : 0.86,
           metalness: isDetail ? 0.08 : 0.0,
           side: isInterior ? THREE.DoubleSide : THREE.FrontSide,
@@ -196,6 +203,8 @@ export class GarmentViewer {
           applyProjectionShader(std, uniforms, !isInterior, regionKindFromMaterial(name))
           std.userData.projectArtwork = !isInterior
           fabricMaterials.push(std)
+          std.userData.regionId = region?.id ?? null
+          std.userData.defaultColor = region?.defaultColor ?? null
           if (region) panelMaterials.set(region.id, std)
         }
         material.dispose()
@@ -288,7 +297,7 @@ export class GarmentViewer {
         material.color.set('#ffffff')
       } else {
         material.map = null
-        material.color.set(projectArtwork ? this.fabricColor : '#8d8a84')
+        material.color.set(this.materialDisplayColor(material))
       }
       material.needsUpdate = true
     }
@@ -321,6 +330,19 @@ export class GarmentViewer {
     this.applyFabricColor()
   }
 
+  setFabricPalette(palette: {
+    upper: string
+    lower?: string | null
+    inner?: string | null
+    interior?: string | null
+  }): void {
+    this.fabricColor = palette.upper
+    this.lowerColor = palette.lower ?? null
+    this.innerColor = palette.inner ?? null
+    this.interiorColor = palette.interior ?? '#8d8a84'
+    this.applyFabricColor()
+  }
+
   setBackground(background: PreviewBackground): void {
     this.scene.background = (background === 'light' ? LIGHT_BG : DARK_BG).clone()
     const ground = this.scene.getObjectByName('studio-ground')
@@ -348,7 +370,12 @@ export class GarmentViewer {
   setZipperVisible(visible: boolean): void {
     this.zipperVisible = visible
     if (!this.garment) return
-    for (const object of this.garment.detailObjects) object.visible = visible
+    const prefix = this.garment.config.zipperDetailPrefix ?? this.garment.config.detailPrefix
+    for (const object of this.garment.detailObjects) {
+      if (object.name.startsWith(prefix) || this.objectHasMaterialPrefix(object, prefix)) {
+        object.visible = visible
+      }
+    }
   }
 
   setAutoRotate(enabled: boolean): void {
@@ -520,13 +547,24 @@ export class GarmentViewer {
 
   private frameGarment(): void {
     if (!this.garment) return
-    const bounds = this.garment.bounds
+    const bounds = this.garment.bounds.clone()
+    const configBounds = this.garment.config.projection.modelBounds
+    if (!Number.isFinite(bounds.min.x) || bounds.isEmpty()) {
+      bounds.min.set(configBounds.x[0], configBounds.y[0], configBounds.z[0])
+      bounds.max.set(configBounds.x[1], configBounds.y[1], configBounds.z[1])
+    }
     bounds.getCenter(this.target)
     this.controls.target.copy(this.target)
     const size = bounds.getSize(new THREE.Vector3())
-    this.frustumHeight = Math.max(size.y * 1.38, size.x * 1.55, 0.9)
+    const configSizeY = configBounds.y[1] - configBounds.y[0]
+    const configSizeX = configBounds.x[1] - configBounds.x[0]
+    this.frustumHeight = Math.max(size.y * 1.38, size.x * 1.55, configSizeY * 1.38, configSizeX * 1.55, 0.9)
+    const radius = Math.max(2.2, size.length() * 1.7)
+    this.camera.near = 0.01
+    this.camera.far = Math.max(20, radius * 6)
     const ground = this.scene.getObjectByName('studio-ground')
     if (ground) ground.position.y = bounds.min.y - 0.002
+    this.camera.zoom = 1
     this.updateCameraFrustum((this.canvas.clientWidth || 1) / (this.canvas.clientHeight || 1))
   }
 
@@ -543,11 +581,60 @@ export class GarmentViewer {
   private applyFabricColor(): void {
     if (!this.uniforms) return
     this.uniforms.uFabricColor.value.set(this.fabricColor)
+    this.uniforms.uInteriorColor.value.set(this.interiorColor)
     if (!this.garment) return
     for (const material of this.garment.fabricMaterials) {
-      if (material.map) material.color.set('#ffffff')
-      else material.color.set(this.fabricColor)
+      const display = material.map ? '#ffffff' : this.materialDisplayColor(material)
+      material.color.set(display)
+      const localUniforms = material.userData.projectionUniforms as ProjectionUniforms | undefined
+      if (!localUniforms) continue
+      localUniforms.uFabricColor.value.set(display)
+      const regionId = typeof material.userData.regionId === 'string' ? material.userData.regionId : null
+      localUniforms.uInteriorColor.value.set(
+        regionId === 'inner-shorts' ? (this.innerColor ?? this.interiorColor) : this.interiorColor,
+      )
     }
+  }
+
+  private regionBaseColor(
+    config: GarmentConfig,
+    region: GarmentConfig['regions'][number] | undefined,
+    isInterior: boolean,
+  ): string {
+    if (region?.defaultColor) return region.defaultColor
+    if (region?.id === 'inner-shorts') return config.fabricDefaults?.innerShorts ?? this.innerColor ?? '#231f20'
+    if (isInterior || region?.id === 'interior') {
+      return config.fabricDefaults?.interior ?? this.interiorColor
+    }
+    if (this.isLowerRegion(region?.id)) return config.fabricDefaults?.shorts ?? this.lowerColor ?? this.fabricColor
+    return config.fabricDefaults?.upper ?? this.fabricColor
+  }
+
+  private isLowerRegion(regionId: string | null | undefined): boolean {
+    return Boolean(
+      regionId &&
+        (regionId === 'shorts' ||
+          regionId.endsWith('-leg') ||
+          regionId.endsWith('-leg-gripper') ||
+          regionId === 'inner-shorts'),
+    )
+  }
+
+  private materialDisplayColor(material: THREE.MeshStandardMaterial): string {
+    const regionId = typeof material.userData.regionId === 'string' ? material.userData.regionId : null
+    const projectArtwork = material.userData.projectArtwork === true
+    if (!projectArtwork) {
+      if (regionId === 'inner-shorts') return this.innerColor ?? material.userData.defaultColor ?? '#231f20'
+      return this.interiorColor
+    }
+    if (this.isLowerRegion(regionId) && this.lowerColor) return this.lowerColor
+    return this.fabricColor
+  }
+
+  private objectHasMaterialPrefix(object: THREE.Object3D, prefix: string): boolean {
+    if (!(object instanceof THREE.Mesh)) return false
+    const materials = Array.isArray(object.material) ? object.material : [object.material]
+    return materials.some((material) => material.name.startsWith(prefix))
   }
 
   private applyArtworkUniforms(): void {

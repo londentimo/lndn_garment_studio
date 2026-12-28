@@ -33,16 +33,25 @@ function contentMasses(canvas: HTMLCanvasElement): { left: number; right: number
 
 export function isFullTemplateArtboard(canvas: HTMLCanvasElement, mapping: TemplateMapping): boolean {
   const aspect = canvas.width / Math.max(canvas.height, 1)
-  if (aspect < 1.15) return false
   const masses = contentMasses(canvas)
   if (masses.left <= 40 || masses.right <= 40) return false
   const target = atlasAspect(mapping)
-  return Math.abs(aspect - target) / target <= 0.2 || aspect >= 1.35
+  return Math.abs(aspect - target) / Math.max(target, 0.0001) <= 0.22
 }
 
 export function looksLikeTemplateView(canvas: HTMLCanvasElement): boolean {
   const aspect = canvas.width / Math.max(canvas.height, 1)
-  return aspect > 0.52 && aspect < 0.98
+  return aspect > 0.38 && aspect < 0.98
+}
+
+export function atlasPixelSize(mapping: TemplateMapping): { width: number; height: number } {
+  if (mapping.atlasWidth > 0 && mapping.atlasHeight > 0) {
+    return { width: mapping.atlasWidth, height: mapping.atlasHeight }
+  }
+  const width = 2048
+  const viewW = mapping.atlasViewBox[2] || 1
+  const viewH = mapping.atlasViewBox[3] || 1
+  return { width, height: Math.max(1, Math.round(width * (viewH / viewW))) }
 }
 
 export function shouldUseTemplateAtlas(
@@ -98,15 +107,29 @@ function drawPlacedView(
   ctx.restore()
 }
 
+function fillArtworkRect(
+  ctx: CanvasRenderingContext2D,
+  rect: { x: number; y: number; w: number; h: number },
+  upperColor: string,
+  lowerColor?: string,
+): void {
+  ctx.fillStyle = upperColor
+  ctx.fillRect(rect.x, rect.y, rect.w, rect.h)
+  if (!lowerColor) return
+  const split = rect.y + rect.h * 0.53
+  ctx.fillStyle = lowerColor
+  ctx.fillRect(rect.x, split, rect.w, rect.y + rect.h - split)
+}
+
 export function composeTemplateAtlas(options: {
   mapping: TemplateMapping
   fabricColor: string
+  lowerColor?: string
   templateCanvas?: HTMLCanvasElement | null
   front: AtlasPlacement | null
   back: AtlasPlacement | null
 }): HTMLCanvasElement {
-  const width = options.mapping.atlasWidth || 2048
-  const height = options.mapping.atlasHeight || 1315
+  const { width, height } = atlasPixelSize(options.mapping)
   const canvas = document.createElement('canvas')
   canvas.width = width
   canvas.height = height
@@ -115,11 +138,12 @@ export function composeTemplateAtlas(options: {
   ctx.fillStyle = options.fabricColor
   ctx.fillRect(0, 0, width, height)
 
-  if (options.front) {
-    drawPlacedView(ctx, options.front, svgRectToPixels(options.mapping.frontArtworkBounds, options.mapping, width, height))
-  }
-  if (options.back) {
-    drawPlacedView(ctx, options.back, svgRectToPixels(options.mapping.backArtworkBounds, options.mapping, width, height))
-  }
+  const frontRect = svgRectToPixels(options.mapping.frontArtworkBounds, options.mapping, width, height)
+  const backRect = svgRectToPixels(options.mapping.backArtworkBounds, options.mapping, width, height)
+  fillArtworkRect(ctx, frontRect, options.fabricColor, options.lowerColor)
+  fillArtworkRect(ctx, backRect, options.fabricColor, options.lowerColor)
+
+  if (options.front) drawPlacedView(ctx, options.front, frontRect)
+  if (options.back) drawPlacedView(ctx, options.back, backRect)
   return canvas
 }

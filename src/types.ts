@@ -29,6 +29,14 @@ export interface GarmentRegion {
   material: string
   projectArtwork: boolean
   panelUpload: boolean
+  defaultColor?: string
+}
+
+export interface FabricDefaults {
+  upper?: string
+  shorts?: string
+  innerShorts?: string
+  interior?: string
 }
 
 export interface GarmentProjection {
@@ -75,6 +83,9 @@ export interface GarmentConfig {
   projection: GarmentProjection
   regions: GarmentRegion[]
   detailPrefix: string
+  zipperDetailPrefix?: string
+  pocketDetailPrefix?: string
+  fabricDefaults?: FabricDefaults
   assetVersion?: string
   templateMapping?: TemplateMapping
 }

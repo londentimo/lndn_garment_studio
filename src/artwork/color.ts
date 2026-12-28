@@ -48,3 +48,38 @@ export function detectFabricColor(image: ImageData): string {
   if (!best || best.count === 0) return '#d7d4ce'
   return rgbToHex(best.r / best.count, best.g / best.count, best.b / best.count)
 }
+
+export function detectBandColor(image: ImageData, top: number, bottom: number): string {
+  const { data, width, height } = image
+  const y0 = Math.max(0, Math.floor(height * top))
+  const y1 = Math.min(height, Math.ceil(height * bottom))
+  const buckets = new Map<number, { count: number; r: number; g: number; b: number }>()
+  const marginX = Math.floor(width * 0.18)
+
+  for (let y = y0; y < y1; y += 2) {
+    for (let x = marginX; x < width - marginX; x += 2) {
+      const i = (y * width + x) * 4
+      if (data[i + 3] < 200) continue
+      const r = data[i]
+      const g = data[i + 1]
+      const b = data[i + 2]
+      const max = Math.max(r, g, b)
+      const min = Math.min(r, g, b)
+      if (max > 242 && min > 230) continue
+      const key = ((r >> 4) << 8) | ((g >> 4) << 4) | (b >> 4)
+      const bucket = buckets.get(key) ?? { count: 0, r: 0, g: 0, b: 0 }
+      bucket.count += 1
+      bucket.r += r
+      bucket.g += g
+      bucket.b += b
+      buckets.set(key, bucket)
+    }
+  }
+
+  let best: { count: number; r: number; g: number; b: number } | null = null
+  for (const bucket of buckets.values()) {
+    if (!best || bucket.count > best.count) best = bucket
+  }
+  if (!best || best.count === 0) return detectFabricColor(image)
+  return rgbToHex(best.r / best.count, best.g / best.count, best.b / best.count)
+}
