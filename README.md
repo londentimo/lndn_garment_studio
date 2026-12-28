@@ -21,7 +21,7 @@ npm install
 npm run dev
 ```
 
-Open the URL shown by Vite (default `http://localhost:5173/lndn_garment_studio/`). Vite serves `public/` at the app base path, so garment assets load from `/lndn_garment_studio/garments/...`.
+Open the URL shown by Vite (default `http://localhost:5173/`). The dev server stays at the site root, so garment assets load from `/garments/...`.
 
 ## Build
 
@@ -29,6 +29,8 @@ Open the URL shown by Vite (default `http://localhost:5173/lndn_garment_studio/`
 npm run build
 npm run preview
 ```
+
+The production build uses `base: '/lndn_garment_studio/'`. After `npm run preview`, open `http://localhost:4173/lndn_garment_studio/`.
 
 Typecheck only:
 
@@ -38,17 +40,11 @@ npm run typecheck
 
 ## GitHub Pages deployment
 
-The app is configured for project Pages at `https://<user>.github.io/lndn_garment_studio/` (`base` in `vite.config.ts`).
+The app is configured for project Pages at `https://londentimo.github.io/lndn_garment_studio/` (`base` in `vite.config.ts`). Production builds prefix garment GLB, JSON, calibration, and thumbnail URLs with that path.
 
-1. Push to `main`.
-2. In the repository **Settings → Pages**, set source to **GitHub Actions** or deploy the `dist/` folder from the `build` workflow.
+Pushes to `main` run `.github/workflows/deploy.yml`, which installs with `npm ci`, builds with `npm run build`, and deploys `dist/` with GitHub Actions. The same workflow can be started manually with **workflow_dispatch**.
 
-Example manual deploy:
-
-```bash
-npm run build
-# Publish dist/ to the gh-pages branch or use your preferred Pages action.
-```
+In the repository **Settings → Pages**, set the source to **GitHub Actions**. Uploaded artwork stays in the browser and is not sent to a server.
 
 Blender sources under `source/` are not part of the Vite build and are not required at runtime.
 
