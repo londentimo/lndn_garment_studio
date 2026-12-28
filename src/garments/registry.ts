@@ -1,0 +1,104 @@
+import type { GarmentConfig, GarmentRegion, GarmentSummary } from '../types'
+
+interface GarmentIndex {
+  garments: string[]
+}
+
+interface RawRegion {
+  id: string
+  material: string
+  projectArtwork?: boolean
+  panelUpload?: boolean
+}
+
+interface RawGarmentConfig extends Omit<GarmentConfig, 'regions'> {
+  regions: RawRegion[]
+}
+
+const REGION_LABELS: Record<string, string> = {
+  body: 'Body',
+  'left-sleeve': "Wearer's left sleeve",
+  'right-sleeve': "Wearer's right sleeve",
+  collar: 'Collar',
+  'left-cuff': "Wearer's left cuff",
+  'right-cuff': "Wearer's right cuff",
+  hem: 'Hem',
+  'left-side-panel': "Wearer's left side panel",
+  'right-side-panel': "Wearer's right side panel",
+  interior: 'Interior',
+}
+
+function assetUrl(path: string): string {
+  return `${import.meta.env.BASE_URL}${path.replace(/^\//, '')}`
+}
+
+function regionLabel(id: string): string {
+  return REGION_LABELS[id] ?? id.replace(/-/g, ' ')
+}
+
+function normalizeRegion(region: RawRegion): GarmentRegion {
+  const interior = region.id === 'interior' || region.projectArtwork === false
+  return {
+    id: region.id,
+    label: regionLabel(region.id),
+    material: region.material,
+    projectArtwork: interior ? false : region.projectArtwork !== false,
+    panelUpload: interior ? false : region.panelUpload !== false && region.id !== 'body',
+  }
+}
+
+export function garmentAssetUrl(garmentId: string, fileName: string): string {
+  return assetUrl(`garments/${garmentId}/${fileName}`)
+}
+
+export async function loadGarmentIndex(): Promise<GarmentSummary[]> {
+  const response = await fetch(assetUrl('garments/index.json'))
+  if (!response.ok) {
+    throw new Error('The garment library could not be loaded.')
+  }
+  const index = (await response.json()) as GarmentIndex
+  const summaries: GarmentSummary[] = []
+
+  for (const id of index.garments) {
+    try {
+      const config = await loadGarmentConfig(id)
+      summaries.push({
+        id: config.id,
+        label: config.label,
+        category: config.category,
+        thumbnailUrl: garmentAssetUrl(config.id, config.thumbnail),
+        configUrl: garmentAssetUrl(config.id, `${config.id}.json`),
+        modelUrl: garmentAssetUrl(config.id, config.model),
+      })
+    } catch {
+      // Skip garments whose assets are not actually available.
+    }
+  }
+
+  return summaries
+}
+
+export async function loadGarmentConfig(id: string): Promise<GarmentConfig> {
+  const response = await fetch(garmentAssetUrl(id, `${id}.json`))
+  if (!response.ok) {
+    throw new Error(`Garment configuration for ${id} is missing.`)
+  }
+  const raw = (await response.json()) as RawGarmentConfig
+  return {
+    ...raw,
+    regions: raw.regions.map(normalizeRegion),
+  }
+}
+
+export function groupGarments(garments: GarmentSummary[]): Array<{
+  category: string
+  items: GarmentSummary[]
+}> {
+  const groups = new Map<string, GarmentSummary[]>()
+  for (const garment of garments) {
+    const list = groups.get(garment.category) ?? []
+    list.push(garment)
+    groups.set(garment.category, list)
+  }
+  return [...groups.entries()].map(([category, items]) => ({ category, items }))
+}

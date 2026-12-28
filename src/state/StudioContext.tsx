@@ -1,0 +1,729 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
+import { detectFabricColor, normalizeHex } from '../artwork/color'
+import { fileToCanvas, canvasToObjectUrl } from '../artwork/loadImage'
+import { prepareArtwork, prepareAtlasSource, yieldToBrowser } from '../artwork/prepare'
+import {
+  composeTemplateAtlas,
+  isFullTemplateArtboard,
+  shouldUseTemplateAtlas,
+} from '../artwork/templateAtlas'
+import { loadGarmentConfig, loadGarmentIndex } from '../garments/registry'
+import type {
+  ArtworkAdjustments,
+  ArtworkSide,
+  ArtworkSlotState,
+  CameraPreset,
+  GarmentConfig,
+  GarmentSummary,
+  PanelArtworkState,
+  PreviewBackground,
+  ViewMode,
+} from '../types'
+import { DEFAULT_ADJUSTMENTS, DEFAULT_FABRIC_COLOR } from '../types'
+import { GarmentViewer, isWebGLAvailable } from '../engine/GarmentViewer'
+
+interface StudioContextValue {
+  garments: GarmentSummary[]
+  garment: GarmentConfig | null
+  garmentId: string | null
+  libraryError: string | null
+  modelError: string | null
+  modelLoading: boolean
+  webglAvailable: boolean
+  sidebarOpen: boolean
+  background: PreviewBackground
+  viewMode: ViewMode
+  zipperVisible: boolean
+  autoRotate: boolean
+  cameraPreset: CameraPreset
+  fabricColor: string
+  autoColor: boolean
+  hexDraft: string
+  front: ArtworkSlotState
+  back: ArtworkSlotState
+  template: ArtworkSlotState
+  mappingMode: 'atlas' | 'projection'
+  panels: PanelArtworkState[]
+  panelsOpen: boolean
+  adjustmentsOpen: boolean
+  alignmentVisible: boolean
+  exporting: boolean
+  exportError: string | null
+  viewer: GarmentViewer | null
+  setViewer: (viewer: GarmentViewer | null) => void
+  setSidebarOpen: (open: boolean) => void
+  selectGarment: (id: string) => Promise<void>
+  uploadArtwork: (side: ArtworkSide, file: File) => Promise<void>
+  uploadTemplate: (file: File) => Promise<void>
+  removeArtwork: (side: ArtworkSide) => void
+  removeTemplate: () => void
+  restoreArtwork: (side: ArtworkSide) => Promise<void>
+  updateAdjustments: (side: ArtworkSide, patch: Partial<ArtworkAdjustments>) => void
+  resetAdjustments: (side: ArtworkSide) => void
+  fitArtwork: (side: ArtworkSide) => void
+  setFabricColor: (hex: string) => void
+  setHexDraft: (value: string) => void
+  commitHex: () => void
+  setAutoColor: (enabled: boolean) => void
+  detectColorFromArtwork: () => void
+  setBackground: (background: PreviewBackground) => void
+  setViewMode: (mode: ViewMode) => void
+  setZipperVisible: (visible: boolean) => void
+  setAutoRotate: (enabled: boolean) => void
+  setCameraPreset: (preset: CameraPreset) => void
+  resetCamera: () => void
+  setPanelsOpen: (open: boolean) => void
+  setAdjustmentsOpen: (open: boolean) => void
+  setAlignmentVisible: (visible: boolean) => void
+  uploadPanel: (regionId: string, file: File) => Promise<void>
+  removePanel: (regionId: string) => void
+  exportPng: (size: 2048 | 4096, transparent: boolean) => Promise<void>
+}
+
+const StudioContext = createContext<StudioContextValue | null>(null)
+
+function emptySlot(): ArtworkSlotState {
+  return {
+    fileName: null,
+    originalUrl: null,
+    thumbnailUrl: null,
+    prepared: null,
+    adjustments: { ...DEFAULT_ADJUSTMENTS },
+    processing: false,
+    error: null,
+  }
+}
+
+function revokeSlot(slot: ArtworkSlotState): void {
+  if (slot.originalUrl) URL.revokeObjectURL(slot.originalUrl)
+  if (slot.thumbnailUrl) URL.revokeObjectURL(slot.thumbnailUrl)
+}
+
+export function StudioProvider({ children }: { children: ReactNode }) {
+  const originals = useRef<{
+    front: HTMLCanvasElement | null
+    back: HTMLCanvasElement | null
+    template: HTMLCanvasElement | null
+  }>({
+    front: null,
+    back: null,
+    template: null,
+  })
+  const [garments, setGarments] = useState<GarmentSummary[]>([])
+  const [garment, setGarment] = useState<GarmentConfig | null>(null)
+  const [garmentId, setGarmentId] = useState<string | null>(null)
+  const [libraryError, setLibraryError] = useState<string | null>(null)
+  const [modelError, setModelError] = useState<string | null>(null)
+  const [modelLoading, setModelLoading] = useState(false)
+  const [webglAvailable] = useState(() => isWebGLAvailable())
+  const [sidebarOpen, setSidebarOpen] = useState(true)
+  const [background, setBackgroundState] = useState<PreviewBackground>('light')
+  const [viewMode, setViewModeState] = useState<ViewMode>('studio')
+  const [zipperVisible, setZipperVisibleState] = useState(true)
+  const [autoRotate, setAutoRotateState] = useState(false)
+  const [cameraPreset, setCameraPresetState] = useState<CameraPreset>('front-quarter')
+  const [fabricColor, setFabricColorState] = useState(DEFAULT_FABRIC_COLOR)
+  const [autoColor, setAutoColorState] = useState(true)
+  const [hexDraft, setHexDraft] = useState(DEFAULT_FABRIC_COLOR)
+  const [front, setFront] = useState<ArtworkSlotState>(emptySlot)
+  const [back, setBack] = useState<ArtworkSlotState>(emptySlot)
+  const [template, setTemplate] = useState<ArtworkSlotState>(emptySlot)
+  const [mappingMode, setMappingMode] = useState<'atlas' | 'projection'>('projection')
+  const [panels, setPanels] = useState<PanelArtworkState[]>([])
+  const [panelsOpen, setPanelsOpen] = useState(false)
+  const [adjustmentsOpen, setAdjustmentsOpen] = useState(false)
+  const [alignmentVisible, setAlignmentVisibleState] = useState(false)
+  const [exporting, setExporting] = useState(false)
+  const [exportError, setExportError] = useState<string | null>(null)
+  const [viewer, setViewer] = useState<GarmentViewer | null>(null)
+
+  const syncViewerArtwork = useCallback(
+    (side: ArtworkSide, slot: ArtworkSlotState) => {
+      viewer?.setArtwork(
+        side,
+        slot.prepared?.canvas ?? null,
+        slot.adjustments,
+        slot.prepared?.sleeveBands ?? null,
+        slot.prepared?.landmarks ?? null,
+      )
+    },
+    [viewer],
+  )
+
+  const syncMapping = useCallback(
+    (
+      nextFront: ArtworkSlotState,
+      nextBack: ArtworkSlotState,
+      nextTemplate: ArtworkSlotState,
+      color: string,
+    ) => {
+      if (!viewer) return
+      const useAtlas = shouldUseTemplateAtlas(garment?.templateMapping, {
+        templateCanvas: nextTemplate.prepared?.canvas ?? originals.current.template,
+        frontCanvas: nextFront.prepared?.canvas ?? null,
+        backCanvas: nextBack.prepared?.canvas ?? null,
+        hasUv1: viewer.hasTemplateUv(),
+      })
+      setMappingMode(useAtlas ? 'atlas' : 'projection')
+      if (useAtlas && garment?.templateMapping) {
+        const atlas = composeTemplateAtlas({
+          mapping: garment.templateMapping,
+          fabricColor: color,
+          templateCanvas: originals.current.template
+            ? prepareAtlasSource(originals.current.template, nextTemplate.adjustments)
+            : null,
+          front: nextFront.prepared
+            ? { canvas: nextFront.prepared.canvas, adjustments: nextFront.adjustments }
+            : null,
+          back: nextBack.prepared
+            ? { canvas: nextBack.prepared.canvas, adjustments: nextBack.adjustments }
+            : null,
+        })
+        viewer.setTemplateAtlas(atlas)
+        return
+      }
+      viewer.setTemplateAtlas(null)
+      viewer.setArtwork(
+        'front',
+        nextFront.prepared?.canvas ?? null,
+        nextFront.adjustments,
+        nextFront.prepared?.sleeveBands ?? null,
+        nextFront.prepared?.landmarks ?? null,
+      )
+      viewer.setArtwork(
+        'back',
+        nextBack.prepared?.canvas ?? null,
+        nextBack.adjustments,
+        nextBack.prepared?.sleeveBands ?? null,
+        nextBack.prepared?.landmarks ?? null,
+      )
+    },
+    [garment, viewer],
+  )
+
+  useEffect(() => {
+    let cancelled = false
+    loadGarmentIndex()
+      .then((items) => {
+        if (cancelled) return
+        setGarments(items)
+        if (items[0]) void selectGarmentInternal(items[0].id)
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) {
+          setLibraryError(error instanceof Error ? error.message : 'The garment library could not be loaded.')
+        }
+      })
+    return () => {
+      cancelled = true
+    }
+    // Initial library load only.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  const selectGarmentInternal = async (id: string) => {
+    setModelLoading(true)
+    setModelError(null)
+    try {
+      const config = await loadGarmentConfig(id)
+      const summary = (await loadGarmentIndex()).find((item) => item.id === id)
+      if (!summary) throw new Error('This garment is not available.')
+      setGarment(config)
+      setGarmentId(id)
+      setPanels(
+        config.regions
+          .filter((region) => region.panelUpload)
+          .map((region) => ({
+            regionId: region.id,
+            fileName: null,
+            thumbnailUrl: null,
+            canvas: null,
+            error: null,
+          })),
+      )
+      if (viewer) {
+        await viewer.loadGarment(config, summary.modelUrl)
+        viewer.setFabricColor(fabricColor)
+        viewer.setBackground(background)
+        viewer.setViewMode(viewMode)
+        viewer.setZipperVisible(zipperVisible)
+        viewer.setArtwork('front', front.prepared?.canvas ?? null, front.adjustments, front.prepared?.sleeveBands ?? null, front.prepared?.landmarks ?? null)
+        viewer.setArtwork('back', back.prepared?.canvas ?? null, back.adjustments, back.prepared?.sleeveBands ?? null, back.prepared?.landmarks ?? null)
+        syncMapping(front, back, template, fabricColor)
+        viewer.setAlignmentVisible(alignmentVisible)
+      }
+    } catch (error) {
+      setModelError(error instanceof Error ? error.message : 'The garment model could not be loaded.')
+    } finally {
+      setModelLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    if (!viewer || !garment || !garmentId) return
+    const summary = garments.find((item) => item.id === garmentId)
+    if (!summary) return
+    let cancelled = false
+    setModelLoading(true)
+    viewer
+      .loadGarment(garment, summary.modelUrl)
+      .then(() => {
+        if (cancelled) return
+        viewer.setFabricColor(fabricColor)
+        viewer.setBackground(background)
+        viewer.setViewMode(viewMode)
+        viewer.setZipperVisible(zipperVisible)
+        viewer.setArtwork('front', front.prepared?.canvas ?? null, front.adjustments, front.prepared?.sleeveBands ?? null, front.prepared?.landmarks ?? null)
+        viewer.setArtwork('back', back.prepared?.canvas ?? null, back.adjustments, back.prepared?.sleeveBands ?? null, back.prepared?.landmarks ?? null)
+        syncMapping(front, back, template, fabricColor)
+        viewer.setAlignmentVisible(alignmentVisible)
+        setModelError(null)
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) {
+          setModelError(error instanceof Error ? error.message : 'The garment model could not be loaded.')
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setModelLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [viewer, garment, garmentId, garments])
+
+  const processSlot = async (
+    side: ArtworkSide,
+    original: HTMLCanvasElement,
+    adjustments: ArtworkAdjustments,
+    fileName: string,
+    originalUrl: string,
+  ) => {
+    const setter = side === 'front' ? setFront : setBack
+    setter((current) => ({ ...current, processing: true, error: null }))
+    await yieldToBrowser()
+    try {
+      const prepared = prepareArtwork(original, adjustments)
+      const thumbnailUrl = await canvasToObjectUrl(prepared.canvas)
+      setter((current) => {
+        if (current.thumbnailUrl) URL.revokeObjectURL(current.thumbnailUrl)
+        const next = {
+          ...current,
+          fileName,
+          originalUrl,
+          thumbnailUrl,
+          prepared,
+          adjustments,
+          processing: false,
+          error: null,
+        }
+        syncViewerArtwork(side, next)
+        const nextFront = side === 'front' ? next : front
+        const nextBack = side === 'back' ? next : back
+        const color = autoColor ? prepared.detectedColor : fabricColor
+        syncMapping(nextFront, nextBack, template, color)
+        return next
+      })
+      if (autoColor) {
+        const color = prepared.detectedColor
+        setFabricColorState(color)
+        setHexDraft(color)
+        viewer?.setFabricColor(color)
+      }
+      if (side === 'front') {
+        setZipperVisibleState(false)
+        viewer?.setZipperVisible(false)
+      }
+    } catch (error) {
+      setter((current) => ({
+        ...current,
+        processing: false,
+        error: error instanceof Error ? error.message : 'The image could not be processed.',
+      }))
+    }
+  }
+
+  const uploadTemplate = async (file: File) => {
+    setTemplate((current) => ({ ...current, processing: true, error: null }))
+    try {
+      const canvas = await fileToCanvas(file)
+      const originalUrl = URL.createObjectURL(file)
+      originals.current.template = canvas
+      const preparedCanvas = prepareAtlasSource(canvas, template.adjustments)
+      const thumbnailUrl = await canvasToObjectUrl(preparedCanvas)
+      const ctx = preparedCanvas.getContext('2d', { willReadFrequently: true })
+      const detected = ctx
+        ? detectFabricColor(ctx.getImageData(0, 0, preparedCanvas.width, preparedCanvas.height))
+        : fabricColor
+      setTemplate((current) => {
+        if (current.originalUrl) URL.revokeObjectURL(current.originalUrl)
+        if (current.thumbnailUrl) URL.revokeObjectURL(current.thumbnailUrl)
+        const next = {
+          ...current,
+          fileName: file.name,
+          originalUrl,
+          thumbnailUrl,
+          prepared: {
+            canvas: preparedCanvas,
+            width: preparedCanvas.width,
+            height: preparedCanvas.height,
+            detectedColor: detected,
+            usedAlpha: true,
+            sleeveBands: { height: 2, data: new Float32Array(8) },
+            landmarks: front.prepared?.landmarks ?? {
+              collarTop: 0,
+              collarBottom: 0.15,
+              shoulder: 0.19,
+              armpit: 0.5,
+              hemTop: 0.9,
+              hemBottom: 1,
+              cuff: 0.94,
+              torsoMinX: 0.18,
+              torsoMaxX: 0.82,
+              collarMinX: 0.36,
+              collarMaxX: 0.64,
+              leftSleeveMinX: 0.02,
+              leftSleeveMaxX: 0.18,
+              rightSleeveMinX: 0.82,
+              rightSleeveMaxX: 0.98,
+            },
+          },
+          processing: false,
+          error: null,
+        }
+        const color = autoColor ? detected : fabricColor
+        if (autoColor) {
+          setFabricColorState(color)
+          setHexDraft(color)
+          viewer?.setFabricColor(color)
+        }
+        syncMapping(front, back, next, color)
+        return next
+      })
+      setZipperVisibleState(false)
+      viewer?.setZipperVisible(false)
+    } catch (error) {
+      setTemplate((current) => ({
+        ...current,
+        processing: false,
+        error: error instanceof Error ? error.message : 'The template could not be uploaded.',
+      }))
+    }
+  }
+
+  const uploadArtwork = async (side: ArtworkSide, file: File) => {
+    const setter = side === 'front' ? setFront : setBack
+    setter((current) => ({ ...current, processing: true, error: null }))
+    try {
+      const canvas = await fileToCanvas(file)
+      if (garment?.templateMapping && isFullTemplateArtboard(canvas, garment.templateMapping)) {
+        setter((current) => ({ ...current, processing: false }))
+        await uploadTemplate(file)
+        return
+      }
+      const originalUrl = URL.createObjectURL(file)
+      originals.current[side] = canvas
+      const current = side === 'front' ? front : back
+      if (current.originalUrl) URL.revokeObjectURL(current.originalUrl)
+      await processSlot(side, canvas, current.adjustments, file.name, originalUrl)
+    } catch (error) {
+      setter((current) => ({
+        ...current,
+        processing: false,
+        error: error instanceof Error ? error.message : 'The image could not be uploaded.',
+      }))
+    }
+  }
+
+  const value = useMemo<StudioContextValue>(
+    () => ({
+      garments,
+      garment,
+      garmentId,
+      libraryError,
+      modelError,
+      modelLoading,
+      webglAvailable,
+      sidebarOpen,
+      background,
+      viewMode,
+      zipperVisible,
+      autoRotate,
+      cameraPreset,
+      fabricColor,
+      autoColor,
+      hexDraft,
+      front,
+      back,
+      template,
+      mappingMode,
+      panels,
+      panelsOpen,
+      adjustmentsOpen,
+      alignmentVisible,
+      exporting,
+      exportError,
+      viewer,
+      setViewer,
+      setSidebarOpen,
+      selectGarment: selectGarmentInternal,
+      uploadArtwork,
+      uploadTemplate,
+      removeArtwork: (side) => {
+        const setter = side === 'front' ? setFront : setBack
+        setter((current) => {
+          revokeSlot(current)
+          originals.current[side] = null
+          const next = emptySlot()
+          viewer?.setArtwork(side, null, next.adjustments, null, null)
+          const nextFront = side === 'front' ? next : front
+          const nextBack = side === 'back' ? next : back
+          syncMapping(nextFront, nextBack, template, fabricColor)
+          if (side === 'front' && !template.prepared) {
+            setZipperVisibleState(true)
+            viewer?.setZipperVisible(true)
+          }
+          return next
+        })
+      },
+      removeTemplate: () => {
+        setTemplate((current) => {
+          revokeSlot(current)
+          originals.current.template = null
+          const next = emptySlot()
+          syncMapping(front, back, next, fabricColor)
+          if (!front.prepared) {
+            setZipperVisibleState(true)
+            viewer?.setZipperVisible(true)
+          }
+          return next
+        })
+      },
+      restoreArtwork: async (side) => {
+        const original = originals.current[side]
+        const slot = side === 'front' ? front : back
+        if (!original || !slot.originalUrl || !slot.fileName) return
+        const adjustments = { ...slot.adjustments, backgroundRemoval: false }
+        await processSlot(side, original, adjustments, slot.fileName, slot.originalUrl)
+      },
+      updateAdjustments: (side, patch) => {
+        const slot = side === 'front' ? front : back
+        const original = originals.current[side]
+        const adjustments = { ...slot.adjustments, ...patch }
+        const setter = side === 'front' ? setFront : setBack
+        setter((current) => ({ ...current, adjustments }))
+        viewer?.setAdjustments(side, adjustments)
+        const nextFront = side === 'front' ? { ...front, adjustments } : front
+        const nextBack = side === 'back' ? { ...back, adjustments } : back
+        syncMapping(nextFront, nextBack, template, fabricColor)
+        const needsReprep =
+          original &&
+          (patch.backgroundRemoval !== undefined || patch.backgroundTolerance !== undefined)
+        if (needsReprep && original && slot.fileName && slot.originalUrl) {
+          void processSlot(side, original, adjustments, slot.fileName, slot.originalUrl)
+        }
+      },
+      resetAdjustments: (side) => {
+        const slot = side === 'front' ? front : back
+        const original = originals.current[side]
+        const setter = side === 'front' ? setFront : setBack
+        setter((current) => ({ ...current, adjustments: { ...DEFAULT_ADJUSTMENTS } }))
+        viewer?.setAdjustments(side, { ...DEFAULT_ADJUSTMENTS })
+        const nextFront = side === 'front' ? { ...front, adjustments: { ...DEFAULT_ADJUSTMENTS } } : front
+        const nextBack = side === 'back' ? { ...back, adjustments: { ...DEFAULT_ADJUSTMENTS } } : back
+        syncMapping(nextFront, nextBack, template, fabricColor)
+        if (original && slot.fileName && slot.originalUrl) {
+          void processSlot(side, original, { ...DEFAULT_ADJUSTMENTS }, slot.fileName, slot.originalUrl)
+        }
+      },
+      fitArtwork: (side) => {
+        const adjustments = {
+          ...(side === 'front' ? front.adjustments : back.adjustments),
+          offsetX: 0,
+          offsetY: 0,
+          scale: 1,
+          rotation: 0,
+        }
+        const setter = side === 'front' ? setFront : setBack
+        setter((current) => ({ ...current, adjustments }))
+        viewer?.setAdjustments(side, adjustments)
+        const nextFront = side === 'front' ? { ...front, adjustments } : front
+        const nextBack = side === 'back' ? { ...back, adjustments } : back
+        syncMapping(nextFront, nextBack, template, fabricColor)
+      },
+      setFabricColor: (hex) => {
+        const normalized = normalizeHex(hex)
+        if (!normalized) return
+        setAutoColorState(false)
+        setFabricColorState(normalized)
+        setHexDraft(normalized)
+        viewer?.setFabricColor(normalized)
+        syncMapping(front, back, template, normalized)
+      },
+      setHexDraft,
+      commitHex: () => {
+        const normalized = normalizeHex(hexDraft)
+        if (!normalized) {
+          setHexDraft(fabricColor)
+          return
+        }
+        setAutoColorState(false)
+        setFabricColorState(normalized)
+        viewer?.setFabricColor(normalized)
+        syncMapping(front, back, template, normalized)
+      },
+      setAutoColor: (enabled) => {
+        setAutoColorState(enabled)
+        if (enabled) {
+          const canvas = front.prepared?.canvas ?? back.prepared?.canvas
+          if (!canvas) return
+          const ctx = canvas.getContext('2d', { willReadFrequently: true })
+          if (!ctx) return
+          const color = detectFabricColor(ctx.getImageData(0, 0, canvas.width, canvas.height))
+          setFabricColorState(color)
+          setHexDraft(color)
+          viewer?.setFabricColor(color)
+          syncMapping(front, back, template, color)
+        }
+      },
+      detectColorFromArtwork: () => {
+        const canvas = template.prepared?.canvas ?? front.prepared?.canvas ?? back.prepared?.canvas
+        if (!canvas) return
+        const ctx = canvas.getContext('2d', { willReadFrequently: true })
+        if (!ctx) return
+        const color = detectFabricColor(ctx.getImageData(0, 0, canvas.width, canvas.height))
+        setFabricColorState(color)
+        setHexDraft(color)
+        viewer?.setFabricColor(color)
+        syncMapping(front, back, template, color)
+      },
+      setBackground: (next) => {
+        setBackgroundState(next)
+        viewer?.setBackground(next)
+      },
+      setViewMode: (mode) => {
+        setViewModeState(mode)
+        viewer?.setViewMode(mode)
+      },
+      setZipperVisible: (visible) => {
+        setZipperVisibleState(visible)
+        viewer?.setZipperVisible(visible)
+      },
+      setAutoRotate: (enabled) => {
+        setAutoRotateState(enabled)
+        viewer?.setAutoRotate(enabled)
+      },
+      setCameraPreset: (preset) => {
+        setCameraPresetState(preset)
+        viewer?.setCameraPreset(preset)
+      },
+      resetCamera: () => {
+        setCameraPresetState('front-quarter')
+        viewer?.resetCamera()
+      },
+      setPanelsOpen,
+      setAdjustmentsOpen,
+      setAlignmentVisible: (visible) => {
+        setAlignmentVisibleState(visible)
+        viewer?.setAlignmentVisible(visible)
+        if (visible) {
+          setCameraPresetState('front')
+          viewer?.setCameraPreset('front')
+        }
+      },
+      uploadPanel: async (regionId, file) => {
+        try {
+          const canvas = await fileToCanvas(file)
+          const thumbnailUrl = await canvasToObjectUrl(canvas)
+          setPanels((current) =>
+            current.map((panel) => {
+              if (panel.regionId !== regionId) return panel
+              if (panel.thumbnailUrl) URL.revokeObjectURL(panel.thumbnailUrl)
+              return { regionId, fileName: file.name, thumbnailUrl, canvas, error: null }
+            }),
+          )
+          viewer?.setPanelArtwork(regionId, canvas)
+        } catch (error) {
+          setPanels((current) =>
+            current.map((panel) =>
+              panel.regionId === regionId
+                ? {
+                    ...panel,
+                    error: error instanceof Error ? error.message : 'Panel artwork could not be uploaded.',
+                  }
+                : panel,
+            ),
+          )
+        }
+      },
+      removePanel: (regionId) => {
+        setPanels((current) =>
+          current.map((panel) => {
+            if (panel.regionId !== regionId) return panel
+            if (panel.thumbnailUrl) URL.revokeObjectURL(panel.thumbnailUrl)
+            return { regionId, fileName: null, thumbnailUrl: null, canvas: null, error: null }
+          }),
+        )
+        viewer?.setPanelArtwork(regionId, null)
+      },
+      exportPng: async (size, transparent) => {
+        if (!viewer || !garmentId) return
+        setExporting(true)
+        setExportError(null)
+        try {
+          await viewer.exportPng({ size, transparent, garmentId })
+        } catch (error) {
+          setExportError(error instanceof Error ? error.message : 'PNG export failed.')
+        } finally {
+          setExporting(false)
+        }
+      },
+    }),
+    [
+      garments,
+      garment,
+      garmentId,
+      libraryError,
+      modelError,
+      modelLoading,
+      webglAvailable,
+      sidebarOpen,
+      background,
+      viewMode,
+      zipperVisible,
+      autoRotate,
+      cameraPreset,
+      fabricColor,
+      autoColor,
+      hexDraft,
+      front,
+      back,
+      template,
+      mappingMode,
+      panels,
+      panelsOpen,
+      adjustmentsOpen,
+      alignmentVisible,
+      exporting,
+      exportError,
+      viewer,
+    ],
+  )
+
+  return <StudioContext.Provider value={value}>{children}</StudioContext.Provider>
+}
+
+export function useStudio(): StudioContextValue {
+  const value = useContext(StudioContext)
+  if (!value) throw new Error('Studio context is missing.')
+  return value
+}
