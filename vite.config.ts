@@ -28,9 +28,11 @@ function localArtworkPlugin(): Plugin {
   }
 }
 
-export default defineConfig(({ command }) => ({
+export default defineConfig(({ mode }) => ({
   plugins: [react(), localArtworkPlugin()],
-  base: command === 'build' ? repoBase : '/',
+  // Production build and preview use the GitHub Pages project path.
+  // The local dev server stays at the site root.
+  base: mode === 'production' ? repoBase : '/',
   build: {
     assetsInlineLimit: 0,
     sourcemap: false,
