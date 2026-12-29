@@ -6,7 +6,7 @@
   "model": "short-sleeve-jersey.glb",
   "thumbnail": "short-sleeve-jersey-thumbnail.png",
   "units": "meters",
-  "assetVersion": "1.1-jersey-calibrated",
+  "assetVersion": "1.2-jersey-planar",
   "coordinateSystem": {
     "up": "+Y",
     "front": "+Z",
@@ -113,9 +113,9 @@
     "interior": "#dad8d3"
   },
   "statistics": {
-    "fabricVertices": 22700,
-    "fabricPolygons": 22704,
-    "glbTriangles": 49816
+    "fabricVertices": 22992,
+    "fabricPolygons": 22996,
+    "glbTriangles": 50400
   },
   "status": "Original race-cut jersey visualization mesh; not production sewing pattern or fit simulation.",
   "templateMapping": {
@@ -147,7 +147,7 @@
     "panelUvAttribute": "TEXCOORD_0",
     "textureFlipY": false,
     "fallback": "base-fabric-color",
-    "status": "Revised armscye geometry and UV edge registration. Validated by Blender reimport and supplied transparent PNG; browser integration not tested.",
-    "mappingVersion": "1.1-jersey-calibrated"
+    "status": "Affine torso projection, angular sleeve wrap and clean planar ownership cut; Blender reimport tested using latest user PNG. Live app not tested.",
+    "mappingVersion": "1.2-jersey-planar"
   }
 }
