@@ -32,14 +32,12 @@ export interface FabricPreset {
   surfaceNormal: number
   surfaceCavity: number
   /**
-   * Coarser, analytically filtered structure that stays readable when the
-   * whole garment is in view. It eases off in close-up.
+   * Mid-scale, analytically filtered structure. It is faint in the full view
+   * and reaches full strength as the view zooms in.
    */
   pattern: FabricPattern
   patternPitchMm: number
   patternStrength: number
-  /** Share of the pattern strength kept in close-up. */
-  patternCloseUp: number
   /** Zero-mean redistribution of diffuse light that shapes form and lustre. */
   lustre: number
   /** Zero-mean brightening toward grazing angles for matte fibres. */
@@ -71,14 +69,13 @@ export const FABRIC_PRESETS: Record<FabricPresetId, FabricPreset> = {
     surface: 'heather',
     surfaceTileMm: 192,
     surfaceFeatureMm: 6,
-    surfaceNormal: 0.04,
-    surfaceCavity: 0.05,
+    surfaceNormal: 0.025,
+    surfaceCavity: 0.03,
     pattern: 'mesh',
-    patternPitchMm: 9,
-    patternStrength: 0.065,
-    patternCloseUp: 0.35,
+    patternPitchMm: 6,
+    patternStrength: 0.04,
     lustre: 0.0,
-    bloom: 0.07,
+    bloom: 0.03,
     roughness: 0.82,
     roughnessVariation: 0.06,
     specular: 0.95,
@@ -94,18 +91,17 @@ export const FABRIC_PRESETS: Record<FabricPresetId, FabricPreset> = {
     structure: 'tricot',
     pitchMm: 0.9,
     repeats: 16,
-    normalStrength: 0.16,
-    cavity: 0.04,
+    normalStrength: 0.18,
+    cavity: 0.045,
     surface: 'satin',
     surfaceTileMm: 240,
     surfaceFeatureMm: 10,
-    surfaceNormal: 0.03,
-    surfaceCavity: 0.035,
+    surfaceNormal: 0.02,
+    surfaceCavity: 0.025,
     pattern: 'none',
     patternPitchMm: 10,
     patternStrength: 0,
-    patternCloseUp: 0,
-    lustre: 0.2,
+    lustre: 0.08,
     bloom: 0.0,
     roughness: 0.56,
     roughnessVariation: 0.06,
@@ -122,18 +118,17 @@ export const FABRIC_PRESETS: Record<FabricPresetId, FabricPreset> = {
     structure: 'plain-weave',
     pitchMm: 2,
     repeats: 16,
-    normalStrength: 0.16,
-    cavity: 0.04,
+    normalStrength: 0.18,
+    cavity: 0.05,
     surface: 'crinkle',
     surfaceTileMm: 240,
     surfaceFeatureMm: 12,
-    surfaceNormal: 0.045,
-    surfaceCavity: 0.022,
+    surfaceNormal: 0.03,
+    surfaceCavity: 0.015,
     pattern: 'ripstop',
-    patternPitchMm: 10,
-    patternStrength: 0.06,
-    patternCloseUp: 0.5,
-    lustre: 0.09,
+    patternPitchMm: 6,
+    patternStrength: 0.05,
+    lustre: 0.04,
     bloom: 0.0,
     roughness: 0.62,
     roughnessVariation: 0.08,
@@ -158,10 +153,9 @@ export const FABRIC_PRESETS: Record<FabricPresetId, FabricPreset> = {
     surfaceNormal: 0.015,
     surfaceCavity: 0.008,
     pattern: 'rib',
-    patternPitchMm: 6,
-    patternStrength: 0.11,
-    patternCloseUp: 0.7,
-    lustre: 0.08,
+    patternPitchMm: 4,
+    patternStrength: 0.09,
+    lustre: 0.04,
     bloom: 0.0,
     roughness: 0.64,
     roughnessVariation: 0.08,
