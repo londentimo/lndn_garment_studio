@@ -31,6 +31,13 @@ import type {
 } from '../types'
 import { DEFAULT_ADJUSTMENTS, DEFAULT_FABRIC_COLOR } from '../types'
 import { GarmentViewer, isWebGLAvailable } from '../engine/GarmentViewer'
+import type { FabricPresetId } from '../materials/fabricPresets'
+import {
+  defaultFabricAssignment,
+  resolveFabricZones,
+  type FabricAssignment,
+  type FabricZone,
+} from '../materials/fabricRegions'
 
 interface StudioContextValue {
   garments: GarmentSummary[]
@@ -50,6 +57,9 @@ interface StudioContextValue {
   lowerColor: string | null
   autoColor: boolean
   hexDraft: string
+  fabricZones: FabricZone[]
+  fabricAssignment: FabricAssignment
+  fabricCustomized: boolean
   front: ArtworkSlotState
   back: ArtworkSlotState
   template: ArtworkSlotState
@@ -75,6 +85,8 @@ interface StudioContextValue {
   resetAdjustments: (side: ArtworkSide) => void
   fitArtwork: (side: ArtworkSide) => void
   setFabricColor: (hex: string) => void
+  setFabricPreset: (regionIds: string[], preset: FabricPresetId) => void
+  resetFabricPresets: () => void
   setHexDraft: (value: string) => void
   commitHex: () => void
   setAutoColor: (enabled: boolean) => void
@@ -146,6 +158,15 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   const [lowerColor, setLowerColorState] = useState<string | null>(null)
   const [autoColor, setAutoColorState] = useState(true)
   const [hexDraft, setHexDraft] = useState(DEFAULT_FABRIC_COLOR)
+  // Material choices are kept per garment for the session.
+  const [fabricChoices, setFabricChoices] = useState<Record<string, FabricAssignment>>({})
+  const fabricZones = useMemo(() => (garment ? resolveFabricZones(garment) : []), [garment])
+  const fabricDefaults = useMemo(() => (garment ? defaultFabricAssignment(garment) : {}), [garment])
+  const fabricAssignment = useMemo(
+    () => ({ ...fabricDefaults, ...(garment ? fabricChoices[garment.id] : undefined) }),
+    [fabricChoices, fabricDefaults, garment],
+  )
+  const fabricCustomized = Object.keys(fabricDefaults).some((id) => fabricAssignment[id] !== fabricDefaults[id])
   const [front, setFront] = useState<ArtworkSlotState>(emptySlot)
   const [back, setBack] = useState<ArtworkSlotState>(emptySlot)
   const [template, setTemplate] = useState<ArtworkSlotState>(emptySlot)
@@ -353,6 +374,10 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       setModelLoading(false)
     }
   }
+
+  useEffect(() => {
+    if (viewer && garment) viewer.setFabricMaterials(garment.id, fabricAssignment)
+  }, [viewer, garment, fabricAssignment])
 
   useEffect(() => {
     if (!viewer || !garment || !garmentId) return
@@ -581,6 +606,9 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       lowerColor,
       autoColor,
       hexDraft,
+      fabricZones,
+      fabricAssignment,
+      fabricCustomized,
       front,
       back,
       template,
@@ -713,6 +741,18 @@ export function StudioProvider({ children }: { children: ReactNode }) {
         if (garment) applyGarmentPalette(garment, normalized, lowerColor)
         else viewer?.setFabricColor(normalized)
         syncMapping(front, back, normalized)
+      },
+      setFabricPreset: (regionIds, preset) => {
+        if (!garment) return
+        setFabricChoices((current) => {
+          const next = { ...current[garment.id] }
+          for (const id of regionIds) next[id] = preset
+          return { ...current, [garment.id]: next }
+        })
+      },
+      resetFabricPresets: () => {
+        if (!garment) return
+        setFabricChoices((current) => ({ ...current, [garment.id]: {} }))
       },
       setHexDraft,
       commitHex: () => {
@@ -864,6 +904,9 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       adjustmentsOpen,
       alignmentVisible,
       exporting,
+      fabricZones,
+      fabricAssignment,
+      fabricCustomized,
       exportError,
       viewer,
     ],

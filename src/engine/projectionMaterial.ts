@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import type { ArtworkAdjustments, ArtworkLandmarks, GarmentConfig } from '../types'
 import { fallbackArtworkLandmarks } from '../artwork/landmarks'
 import { createStudioLightingUniforms, injectStudioLighting, type StudioLightingUniforms } from './studioLighting'
+import { FABRIC_LIGHTING_BODY, createFabricUniforms, injectFabricShader, type FabricUniforms } from './fabric/fabricShader'
 import {
   emptySleeveBands,
   sleeveBandsToTexture,
@@ -44,6 +45,7 @@ export interface ProjectionUniforms {
   uHasPanel: { value: number }
   uUseAtlas: { value: number }
   lighting: StudioLightingUniforms
+  fabric: FabricUniforms
   uModelY: { value: THREE.Vector4 }
   uModelY2: { value: THREE.Vector3 }
   uModelX: { value: THREE.Vector4 }
@@ -336,6 +338,7 @@ export function createProjectionUniforms(
     uPanelMap: { value: null },
     uHasPanel: { value: 0 },
     uUseAtlas: { value: 0 },
+    fabric: createFabricUniforms(),
     lighting,
     uModelY: { value: new THREE.Vector4(0.819, 0.701, 0.676, 0.461) },
     uModelY2: { value: new THREE.Vector3(0.109, 0.004, 0.04) },
@@ -366,6 +369,7 @@ export function cloneProjectionUniforms(
     uPanelMap: { value: null },
     uHasPanel: { value: 0 },
     uUseAtlas: { value: 0 },
+    fabric: createFabricUniforms(),
   }
 }
 
@@ -377,9 +381,10 @@ export function applyProjectionShader(
 ): ProjectionUniforms {
   const localUniforms = cloneProjectionUniforms(uniforms, projectArtwork, regionKind)
   material.onBeforeCompile = (shader) => {
-    const { lighting, ...projection } = localUniforms
+    const { lighting, fabric, ...projection } = localUniforms
     Object.assign(shader.uniforms, projection)
-    injectStudioLighting(shader, lighting)
+    injectStudioLighting(shader, lighting, 1, FABRIC_LIGHTING_BODY)
+    injectFabricShader(shader, fabric)
 
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\n${VERTEX_PARS}`)
@@ -390,7 +395,7 @@ export function applyProjectionShader(
       .replace('#include <color_fragment>', `#include <color_fragment>\n${FRAGMENT_APPLY}`)
   }
   material.customProgramCacheKey = () =>
-    `garment-projection-v25-${projectArtwork ? 'ext' : 'int'}-${regionKind}`
+    `garment-projection-v26-${projectArtwork ? 'ext' : 'int'}-${regionKind}`
   material.needsUpdate = true
   material.userData.projectionUniforms = localUniforms
   return localUniforms

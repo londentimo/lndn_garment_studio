@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type DragEvent, type RefObject } fr
 import { isAcceptedArtworkFile } from '../artwork/loadImage'
 import { useStudio } from '../state/StudioContext'
 import type { ArtworkAdjustments, ArtworkSide, ArtworkSlotState } from '../types'
+import { FabricMaterials } from './FabricMaterials'
 import {
   CheckIcon,
   ChevronIcon,
@@ -205,6 +206,7 @@ export function Sidebar() {
           />
           Automatic color from artwork
         </label>
+        <FabricMaterials />
         <label className="check-row">
           <input
             type="checkbox"
