@@ -258,6 +258,7 @@ function cropCanvas(source: HTMLCanvasElement, bounds: Bounds, padding = 2): HTM
 function prepareWorkingCanvas(
   original: HTMLCanvasElement,
   adjustments: ArtworkAdjustments,
+  preserveAlpha = false,
 ): { canvas: HTMLCanvasElement; usedAlpha: boolean } {
   const working = cloneCanvas(original)
   const image = getImageData(working)
@@ -265,7 +266,7 @@ function prepareWorkingCanvas(
   const transparentBackground = hasTransparentBackground(image)
 
   // Transparent uploads already carry authored alpha. Keep original RGB/alpha.
-  if (!adjustments.backgroundRemoval || transparentBackground) {
+  if (preserveAlpha || !adjustments.backgroundRemoval || transparentBackground) {
     return { canvas: working, usedAlpha }
   }
 
@@ -287,8 +288,9 @@ export function prepareAtlasSource(
 export function prepareArtwork(
   original: HTMLCanvasElement,
   adjustments: ArtworkAdjustments,
+  preserveAlpha = false,
 ): PreparedArtwork {
-  const { canvas: working, usedAlpha } = prepareWorkingCanvas(original, adjustments)
+  const { canvas: working, usedAlpha } = prepareWorkingCanvas(original, adjustments, preserveAlpha)
 
   const preparedData = getImageData(working)
   const bounds = contentBounds(preparedData)

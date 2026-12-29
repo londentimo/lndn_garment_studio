@@ -127,6 +127,8 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     front: false,
     back: false,
   })
+  // Views cut from a transparent template keep their authored alpha when reprocessed.
+  const preservedAlphaViews = useRef(new WeakSet<HTMLCanvasElement>())
   const [garments, setGarments] = useState<GarmentSummary[]>([])
   const [garment, setGarment] = useState<GarmentConfig | null>(null)
   const [garmentId, setGarmentId] = useState<string | null>(null)
@@ -399,7 +401,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     setter((current) => ({ ...current, processing: true, error: null }))
     await yieldToBrowser()
     try {
-      const prepared = prepareArtwork(original, adjustments)
+      const prepared = prepareArtwork(original, adjustments, preservedAlphaViews.current.has(original))
       const thumbnailUrl = await canvasToObjectUrl(prepared.canvas)
       setter((current) => {
         if (current.thumbnailUrl) URL.revokeObjectURL(current.thumbnailUrl)
@@ -465,10 +467,14 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     setBack((current) => ({ ...current, processing: true, error: null }))
     try {
       const canvas = await fileToCanvas(file)
-      const extracted = extractTemplateViews(canvas)
+      const extracted = extractTemplateViews(canvas, garment?.templateMapping)
       await yieldToBrowser()
-      const frontPrepared = prepareArtwork(extracted.front, DEFAULT_ADJUSTMENTS)
-      const backPrepared = prepareArtwork(extracted.back, DEFAULT_ADJUSTMENTS)
+      if (extracted.preserveAlpha) {
+        preservedAlphaViews.current.add(extracted.front)
+        preservedAlphaViews.current.add(extracted.back)
+      }
+      const frontPrepared = prepareArtwork(extracted.front, DEFAULT_ADJUSTMENTS, extracted.preserveAlpha)
+      const backPrepared = prepareArtwork(extracted.back, DEFAULT_ADJUSTMENTS, extracted.preserveAlpha)
       const originalUrl = URL.createObjectURL(file)
       const frontOriginalUrl = await canvasToObjectUrl(extracted.front)
       const backOriginalUrl = await canvasToObjectUrl(extracted.back)
