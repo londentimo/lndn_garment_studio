@@ -1,12 +1,12 @@
 {
   "schemaVersion": 1,
   "id": "short-sleeve-jersey",
-  "label": "Jersey",
+  "label": "Short-sleeve jersey",
   "category": "Jerseys",
   "model": "short-sleeve-jersey.glb",
   "thumbnail": "short-sleeve-jersey-thumbnail.png",
   "units": "meters",
-  "assetVersion": "1.0-jersey-calibrated",
+  "assetVersion": "1.1-jersey-calibrated",
   "coordinateSystem": {
     "up": "+Y",
     "front": "+Z",
@@ -42,16 +42,16 @@
     ],
     "modelBounds": {
       "x": [
-        -0.2767264246940613,
-        0.27672597765922546
+        -0.2759383022785187,
+        0.27593812346458435
       ],
       "y": [
         0.016355501487851143,
         0.6755297183990479
       ],
       "z": [
-        -0.12175507098436356,
-        0.11092870682477951
+        -0.11992291361093521,
+        0.1092631071805954
       ]
     },
     "defaultFit": "contain-silhouette",
@@ -108,24 +108,14 @@
   "detailPrefix": "Detail_",
   "zipperDetailPrefix": "Detail_Zipper",
   "pocketDetailPrefix": "Detail_Pocket",
-  "pocketDetailToggle": true,
-  "fitCameraToWidth": true,
-  "fabricMaterials": {
-    "default": "technical-knit",
-    "zones": [
-      { "id": "torso", "label": "Torso", "preset": "technical-knit", "regions": ["body", "collar", "hem", "back-pocket"] },
-      { "id": "sleeves", "label": "Sleeves", "preset": "technical-knit", "regions": ["left-sleeve", "right-sleeve", "left-cuff", "right-cuff"] },
-      { "id": "side-panels", "label": "Side panels", "preset": "technical-knit", "regions": ["left-side-panel", "right-side-panel"] }
-    ]
-  },
   "fabricDefaults": {
     "upper": "#eee7dc",
     "interior": "#dad8d3"
   },
   "statistics": {
-    "fabricVertices": 22548,
-    "fabricPolygons": 22552,
-    "glbTriangles": 49512
+    "fabricVertices": 22700,
+    "fabricPolygons": 22704,
+    "glbTriangles": 49816
   },
   "status": "Original race-cut jersey visualization mesh; not production sewing pattern or fit simulation.",
   "templateMapping": {
@@ -157,7 +147,7 @@
     "panelUvAttribute": "TEXCOORD_0",
     "textureFlipY": false,
     "fallback": "base-fabric-color",
-    "status": "Verified actual exported GLB in Blender using supplied template artwork; browser integration not tested.",
-    "mappingVersion": "1.0-jersey-calibrated"
+    "status": "Revised armscye geometry and UV edge registration. Validated by Blender reimport and supplied transparent PNG; browser integration not tested.",
+    "mappingVersion": "1.1-jersey-calibrated"
   }
 }
