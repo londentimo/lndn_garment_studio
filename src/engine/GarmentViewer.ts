@@ -27,6 +27,7 @@ import {
 } from './projectionMaterial'
 import { FABRIC_PRESETS, type FabricPresetId } from '../materials/fabricPresets'
 import { defaultFabricAssignment, defaultFabricPreset, type FabricAssignment } from '../materials/fabricRegions'
+import { createFabricBlend, updateFabricBlend, type FabricBlend } from './fabric/fabricBlend'
 import { assignFabricFrames } from './fabric/fabricFrames'
 import { fabricZoomReveal, setFabricPreset } from './fabric/fabricShader'
 import { disposeFabricMaps } from './fabric/fabricTextures'
@@ -68,6 +69,7 @@ interface LoadedGarment {
   detailObjects: THREE.Object3D[]
   panelMaterials: Map<string, THREE.MeshStandardMaterial>
   hasUv1: boolean
+  fabricBlend: FabricBlend
 }
 
 export class GarmentViewer {
@@ -183,6 +185,7 @@ export class GarmentViewer {
     const regionByMaterial = new Map(config.regions.map((region) => [region.material, region]))
     let hasUv1 = false
     const fabricPanels: Parameters<typeof assignFabricFrames>[0] = []
+    const blendPanels: Parameters<typeof createFabricBlend>[0] = []
 
     root.traverse((object) => {
       if (!(object instanceof THREE.Mesh)) return
@@ -206,6 +209,7 @@ export class GarmentViewer {
         if (!isDetail) {
           const local = applyProjectionShader(std, uniforms, !isInterior, regionKindFromMaterial(name))
           local.fabric.uFabricZoom = this.fabricZoom
+          blendPanels.push({ regionId: region?.id ?? null, mesh: object, blend: !isInterior })
           if (region) fabricPanels.push({ regionId: region.id, mesh: object, uniforms: local.fabric })
           std.userData.projectArtwork = !isInterior
           fabricMaterials.push(std)
@@ -227,6 +231,7 @@ export class GarmentViewer {
 
     this.scene.add(root)
     assignFabricFrames(fabricPanels)
+    const fabricBlend = createFabricBlend(blendPanels)
     computeStudioOcclusion(root, exteriorMeshes)
     const bounds = new THREE.Box3().setFromObject(root)
     const projectionBounds = computeProjectionBounds(root, {
@@ -239,7 +244,7 @@ export class GarmentViewer {
     uniforms.uBoundsMax.value.set(projectionBounds.maxX, projectionBounds.maxY, config.projection.modelBounds.z[1])
     setSleeveFrames(uniforms, computeSleeveFrames(root).left, computeSleeveFrames(root).right)
     setModelLandmarks(uniforms, computeModelLandmarks(root))
-    this.garment = { config, root, bounds, projectionBounds, fabricMaterials, detailObjects, panelMaterials, hasUv1 }
+    this.garment = { config, root, bounds, projectionBounds, fabricMaterials, detailObjects, panelMaterials, hasUv1, fabricBlend }
     this.uniforms = uniforms
     this.applyFabricColor()
     this.applyFabricMaterials()
@@ -610,6 +615,7 @@ export class GarmentViewer {
       setFabricPreset(local.fabric, preset, strength)
       material.roughness = FABRIC_PRESETS[preset].roughness
     }
+    updateFabricBlend(this.garment.fabricBlend, (regionId) => (regionId && assignment[regionId]) || fallback)
   }
 
   private applyFabricColor(): void {
