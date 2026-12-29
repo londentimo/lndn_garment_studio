@@ -51,6 +51,7 @@ interface StudioContextValue {
   background: PreviewBackground
   viewMode: ViewMode
   zipperVisible: boolean
+  pocketsVisible: boolean
   autoRotate: boolean
   cameraPreset: CameraPreset
   fabricColor: string
@@ -94,6 +95,7 @@ interface StudioContextValue {
   setBackground: (background: PreviewBackground) => void
   setViewMode: (mode: ViewMode) => void
   setZipperVisible: (visible: boolean) => void
+  setPocketsVisible: (visible: boolean) => void
   setAutoRotate: (enabled: boolean) => void
   setCameraPreset: (preset: CameraPreset) => void
   resetCamera: () => void
@@ -152,6 +154,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   const [background, setBackgroundState] = useState<PreviewBackground>('light')
   const [viewMode, setViewModeState] = useState<ViewMode>('studio')
   const [zipperVisible, setZipperVisibleState] = useState(true)
+  const [pocketsVisible, setPocketsVisibleState] = useState(true)
   const [autoRotate, setAutoRotateState] = useState(false)
   const [cameraPreset, setCameraPresetState] = useState<CameraPreset>('front-quarter')
   const [fabricColor, setFabricColorState] = useState(DEFAULT_FABRIC_COLOR)
@@ -347,6 +350,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
         backRef.current = emptySlot()
         setCameraPresetState('front-quarter')
         setZipperVisibleState(true)
+        setPocketsVisibleState(true)
         viewer?.setArtwork('front', null, DEFAULT_ADJUSTMENTS, null, null)
         viewer?.setArtwork('back', null, DEFAULT_ADJUSTMENTS, null, null)
         viewer?.setTemplateAtlas(null)
@@ -395,6 +399,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
         viewer.setBackground(background)
         viewer.setViewMode(viewMode)
         viewer.setZipperVisible(zipperVisible)
+        viewer.setPocketsVisible(pocketsVisible)
         viewer.setArtwork('front', currentFront.prepared?.canvas ?? null, currentFront.adjustments, currentFront.prepared?.sleeveBands ?? null, currentFront.prepared?.landmarks ?? null)
         viewer.setArtwork('back', currentBack.prepared?.canvas ?? null, currentBack.adjustments, currentBack.prepared?.sleeveBands ?? null, currentBack.prepared?.landmarks ?? null)
         syncMapping(currentFront, currentBack, fabricColorRef.current, lowerColorRef.current)
@@ -600,6 +605,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       background,
       viewMode,
       zipperVisible,
+      pocketsVisible,
       autoRotate,
       cameraPreset,
       fabricColor,
@@ -802,6 +808,10 @@ export function StudioProvider({ children }: { children: ReactNode }) {
         setZipperVisibleState(visible)
         viewer?.setZipperVisible(visible)
       },
+      setPocketsVisible: (visible) => {
+        setPocketsVisibleState(visible)
+        viewer?.setPocketsVisible(visible)
+      },
       setAutoRotate: (enabled) => {
         setAutoRotateState(enabled)
         viewer?.setAutoRotate(enabled)
@@ -887,6 +897,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       background,
       viewMode,
       zipperVisible,
+      pocketsVisible,
       autoRotate,
       cameraPreset,
       fabricColor,

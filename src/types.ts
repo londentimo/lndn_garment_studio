@@ -89,6 +89,10 @@ export interface GarmentConfig {
   detailPrefix: string
   zipperDetailPrefix?: string
   pocketDetailPrefix?: string
+  /** Offers a separate visibility control for the `pocketDetailPrefix` overlays. */
+  pocketDetailToggle?: boolean
+  /** Widens the camera frame on narrow viewports so the full garment width stays visible. */
+  fitCameraToWidth?: boolean
   fabricDefaults?: FabricDefaults
   fabricMaterials?: FabricMaterialsConfig
   assetVersion?: string

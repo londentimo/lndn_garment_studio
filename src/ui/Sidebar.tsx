@@ -215,6 +215,16 @@ export function Sidebar() {
           />
           Hide 3D zipper if artwork includes zipper
         </label>
+        {studio.garment?.pocketDetailToggle && studio.garment.pocketDetailPrefix ? (
+          <label className="check-row">
+            <input
+              type="checkbox"
+              checked={!studio.pocketsVisible}
+              onChange={(event) => studio.setPocketsVisible(!event.target.checked)}
+            />
+            Hide 3D pocket seams if artwork includes pockets
+          </label>
+        ) : null}
       </section>
     </aside>
   )

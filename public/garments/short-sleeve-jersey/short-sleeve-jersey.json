@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "short-sleeve-jersey",
-  "label": "Short-sleeve jersey",
+  "label": "Jersey",
   "category": "Jerseys",
   "model": "short-sleeve-jersey.glb",
   "thumbnail": "short-sleeve-jersey-thumbnail.png",
@@ -108,6 +108,16 @@
   "detailPrefix": "Detail_",
   "zipperDetailPrefix": "Detail_Zipper",
   "pocketDetailPrefix": "Detail_Pocket",
+  "pocketDetailToggle": true,
+  "fitCameraToWidth": true,
+  "fabricMaterials": {
+    "default": "technical-knit",
+    "zones": [
+      { "id": "torso", "label": "Torso", "preset": "technical-knit", "regions": ["body", "collar", "hem", "back-pocket"] },
+      { "id": "sleeves", "label": "Sleeves", "preset": "technical-knit", "regions": ["left-sleeve", "right-sleeve", "left-cuff", "right-cuff"] },
+      { "id": "side-panels", "label": "Side panels", "preset": "technical-knit", "regions": ["left-side-panel", "right-side-panel"] }
+    ]
+  },
   "fabricDefaults": {
     "upper": "#eee7dc",
     "interior": "#dad8d3"
