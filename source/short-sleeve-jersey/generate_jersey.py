@@ -167,67 +167,26 @@ dg=bpy.context.evaluated_depsgraph_get();ev=bpy.data.meshes.new_from_object(obj.
 ev.name='Short_Sleeve_Jersey_Calibrated_Mesh';gar=bpy.data.objects.new('Jersey_Fabric',ev);asset.objects.link(gar);gar.matrix_world=obj.matrix_world.copy()
 source.hide_viewport=True;source.hide_render=True
 print('SOLID topology',topology(ev));assert topology(ev)==(1,0,0)
-# UV1: orthographic central registration, region-local contour/half-wrap
-# correction at sides, welded atlas coordinates at the connected armscye.
+# Cut the physical mesh along the front/back ownership plane. The seam
+# is UV-only; the shell remains welded and the shape is unchanged.
+seam_y=-.002
+bm=bmesh.new();bm.from_mesh(ev)
+bmesh.ops.bisect_plane(bm,geom=list(bm.verts)+list(bm.edges)+list(bm.faces),dist=1e-7,plane_co=(0,seam_y,0),plane_no=(0,1,0),clear_outer=False,clear_inner=False)
+bm.to_mesh(ev);bm.free();ev.update()
+print('SPLIT topology',topology(ev));assert topology(ev)==(1,0,0)
+# Use an orthographic affine projection shared by all exterior regions.
+# In particular, torso, side panels, sleeves, pockets and cuffs no longer
+# use separate row-dependent horizontal warping.
 vtx=np.array([tuple(gar.matrix_world@v.co) for v in ev.vertices])
 geom_min=float(vtx[:,2].min());geom_max=float(vtx[:,2].max())
-def regof(n):
- if 'LeftSleeve' in n or 'LeftCuff' in n:return 'leftSleeve'
- if 'RightSleeve' in n or 'RightCuff' in n:return 'rightSleeve'
- if 'Collar' in n:return 'collar'
- if n=='Fabric_Interior':return None
- return 'torso'
-groups={reg:[] for reg in ('torso','leftSleeve','rightSleeve','collar')}
-for p in ev.polygons:
- reg=regof(ev.materials[p.material_index].name)
- if reg:groups[reg].append(p)
-def profile(ps):
- inds=sorted(set(i for p in ps for i in p.vertices));points=vtx[inds];zs=np.linspace(points[:,2].min(),points[:,2].max(),800)
- bounds=np.zeros((len(zs),4));bounds[:]=[math.inf,-math.inf,math.inf,-math.inf];edges=set()
- for p in ps:
-  ids=list(p.vertices)
-  for i,j in zip(ids,ids[1:]+ids[:1]):edges.add((min(i,j),max(i,j)))
- for i,j in edges:
-  P,Q=vtx[i],vtx[j]
-  if Q[2]<P[2]:P,Q=Q,P
-  if Q[2]-P[2]<1e-10:continue
-  l=max(0,np.searchsorted(zs,P[2],side='left'));r=min(len(zs),np.searchsorted(zs,Q[2],side='right'))
-  if l>=r:continue
-  f=(zs[l:r]-P[2])/(Q[2]-P[2]);xx=P[0]+f*(Q[0]-P[0]);yy=P[1]+f*(Q[1]-P[1])
-  bounds[l:r,0]=np.minimum(bounds[l:r,0],xx);bounds[l:r,1]=np.maximum(bounds[l:r,1],xx);bounds[l:r,2]=np.minimum(bounds[l:r,2],yy);bounds[l:r,3]=np.maximum(bounds[l:r,3],yy)
- good=np.isfinite(bounds[:,0])
- for i in range(4):bounds[:,i]=np.interp(zs,zs[good],bounds[good,i])
- return zs,bounds
-prs={k:profile(ps) for k,ps in groups.items()}
-sr={view:{key:np.array(p['rows']) for key,p in data['regionProfiles'].items()} for view,data in cal['views'].items()}
 atlasW,atlasH=cal['atlas']['viewBox'][2:]
 uv=ev.uv_layers.new(name='TemplateAtlas',do_init=False);ev.uv_layers.active=ev.uv_layers[0]
 def smooth(t):
  t=float(np.clip(t,0,1));return t*t*(3-2*t)
-# Graph distance from actual shared sleeve/body vertices, to ensure both sides
-# of the attachment use exactly the same UV at the edge.
-vr={};adj={}
-for p in ev.polygons:
- reg=regof(ev.materials[p.material_index].name)
- if reg not in ('torso','leftSleeve','rightSleeve'):continue
- ids=list(p.vertices)
- for vi in ids:vr.setdefault(vi,set()).add(reg)
- for i,j in zip(ids,ids[1:]+ids[:1]):
-  d=float(np.linalg.norm(vtx[i]-vtx[j]));adj.setdefault(i,{})[j]=d;adj.setdefault(j,{})[i]=d
-seam=[i for i,r in vr.items() if 'torso' in r and bool(r&{'leftSleeve','rightSleeve'})];dist={i:0. for i in seam}
-q=[(0.,i) for i in seam];heapq.heapify(q)
-while q:
- d,i=heapq.heappop(q)
- if d>dist[i]+1e-8 or d>.055:continue
- for j,w in adj.get(i,{}).items():
-  nd=d+w
-  if nd<dist.get(j,1e9) and nd<.055:dist[j]=nd;heapq.heappush(q,(nd,j))
-# Actual front and rear projected hem depths. Shape follows the source
-# differently in each view, preserving the short front and dropped tail.
-# Upper silhouette registration. Compare the projected shoulder top to the
-# source outline at the same x; use only a local height correction, tapering
-# to zero below the upper chest. This preserves edge-placed shoulder logos.
-xx=np.linspace(vtx[:,0].min(),vtx[:,0].max(),1000)
+# A single top silhouette height correction is shared across the full
+# shoulder, not based on material. It fades linearly with vertical depth,
+# preserving monotonicity of the source Y coordinate.
+xx=np.linspace(vtx[:,0].min(),vtx[:,0].max(),1200)
 zt=np.full(len(xx),-np.inf)
 for e in ev.edges:
  P,Q=vtx[list(e.vertices)]
@@ -237,62 +196,116 @@ for e in ev.edges:
  if a>=b:continue
  f=(xx[a:b]-P[0])/(Q[0]-P[0]);zz=P[2]+f*(Q[2]-P[2]);zt[a:b]=np.maximum(zt[a:b],zz)
 good=np.isfinite(zt);zt=np.interp(xx,xx[good],zt[good])
-safe=np.load(str(Path(__file__).with_name('safe-outline.npz')));nearest=safe['nearest'];safe_valid=safe['valid'];safe_h,safe_w=safe_valid.shape
+# Smooth top bounds, avoiding the local tessellation sawtooth and the
+# stray disconnected collar line in the original drawing.
+ker=np.ones(13)/13
+zt=np.convolve(np.pad(zt,(6,6),mode='edge'),ker,mode='valid')
 tops={view:np.array(cal['views'][view]['topEdge']) for view in ('front','back')}
-counts={'front':0,'back':0,'unpainted':0}
+safe=np.load(str(Path(__file__).with_name('safe-outline.npz')))
+nearest=safe['nearest'];safe_valid=safe['valid'];safe_h,safe_w=safe_valid.shape
+# For the sleeves alone, establish a continuous circumferential wrap.
+# Regions share one UV position per view at shared armscye vertices.
+sleeve_polys={1:[],-1:[]};vr={};adj={}
 for p in ev.polygons:
- reg=regof(ev.materials[p.material_index].name)
- if reg is None:
+ name=ev.materials[p.material_index].name
+ if name=='Fabric_Interior':continue
+ sign=1 if ('WearerLeftSleeve' in name or 'WearerLeftCuff' in name) else -1 if ('WearerRightSleeve' in name or 'WearerRightCuff' in name) else 0
+ if sign:sleeve_polys[sign].append(p)
+ ids=list(p.vertices)
+ for i in ids:vr.setdefault(i,set()).add(sign)
+ for i,j in zip(ids,ids[1:]+ids[:1]):
+  w=float(np.linalg.norm(vtx[i]-vtx[j]));adj.setdefault(i,{})[j]=w;adj.setdefault(j,{})[i]=w
+sleeve_dist={}
+for sign in [1,-1]:
+ root=[i for i,r in vr.items() if sign in r and 0 in r]
+ dist={i:0. for i in root};queue=[(0.,i) for i in root];heapq.heapify(queue)
+ while queue:
+  d,i=heapq.heappop(queue)
+  if d>dist[i]+1e-8 or d>.065:continue
+  for j,w in adj.get(i,{}).items():
+   if sign not in vr.get(j,set()):continue
+   nd=d+w
+   if nd<dist.get(j,1e9) and nd<.065:dist[j]=nd;heapq.heappush(queue,(nd,j))
+ sleeve_dist[sign]=dist
+def limb_profile(ps,sign):
+ inds=sorted(set(i for p in ps for i in p.vertices));points=vtx[inds];zs=np.linspace(points[:,2].min(),points[:,2].max(),800)
+ bounds=np.zeros((len(zs),2));bounds[:]=[math.inf,-math.inf];edges=set()
+ for p in ps:
+  ids=list(p.vertices)
+  for i,j in zip(ids,ids[1:]+ids[:1]):edges.add((min(i,j),max(i,j)))
+ for i,j in edges:
+  P,Q=vtx[i],vtx[j]
+  if Q[2]<P[2]:P,Q=Q,P
+  if Q[2]-P[2]<1e-10:continue
+  l=np.searchsorted(zs,P[2],side='left');r=np.searchsorted(zs,Q[2],side='right')
+  if l>=r:continue
+  f=(zs[l:r]-P[2])/(Q[2]-P[2]);xs=sign*(P[0]+f*(Q[0]-P[0]))
+  bounds[l:r,0]=np.minimum(bounds[l:r,0],xs);bounds[l:r,1]=np.maximum(bounds[l:r,1],xs)
+ good=np.isfinite(bounds[:,0])
+ for i in range(2):bounds[:,i]=np.interp(zs,zs[good],bounds[good,i])
+ return zs,bounds
+sleeve_bounds={sg:limb_profile(ps,sg) for sg,ps in sleeve_polys.items()}
+# Stable, conservative source sleeve widths for the full front and back sleeve,
+# including the full white inner area (not the small outer vector patch).
+# Values are projected distance from each source view centre; interpolated
+# smoothly through the printed sleeve zone rather than fitting each row.
+anchors_y=[55,80,110,145,165,176]
+anchors={'front':([80,84,83,82,84,87],[118,122,123,125,124,111]),
+         'back':([72,76,76,76,77,80],[103,110,113,115,113,100])}
+
+scale_x={'front':.99,'back':.920}
+counts={'front':0,'back':0,'unpainted':0};guards=0
+# Cache one transformed UV per vertex AND view. All material boundaries
+# share exact coordinates and are strictly continuous within each view.
+cache={}
+for p in ev.polygons:
+ if ev.materials[p.material_index].name=='Fabric_Interior':
   for li in p.loop_indices:uv.data[li].uv=(0,0)
   counts['unpainted']+=1;continue
- center=vtx[list(p.vertices)].mean(axis=0);zs,bs=prs[reg]
- midy=(np.interp(center[2],zs,bs[:,2])+np.interp(center[2],zs,bs[:,3]))*.5
- if reg in ('leftSleeve','rightSleeve'):
-  tc,tb=prs['torso'];mid0=(np.interp(center[2],tc,tb[:,2])+np.interp(center[2],tc,tb[:,3]))*.5
-  w=smooth(1-float(np.mean([dist.get(i,.055) for i in p.vertices]))/.048);midy=(1-w)*midy+w*mid0
- view='front' if center[1] <= midy else 'back';counts[view]+=1
- key=reg
- if reg=='collar' and view=='front':key='collarLeftHalf' if center[0]>0 else 'collarRightHalf'
- rows=sr[view][key];ab=cal['views'][view]['artworkBounds'];xc=cal['views'][view]['centerX']
+ center=vtx[list(p.vertices)].mean(axis=0)
+ view='front' if center[1] <= seam_y else 'back';counts[view]+=1
+ xc=cal['views'][view]['centerX'];sgn=1 if view=='front' else -1
  for li,vi in zip(p.loop_indices,p.vertices):
-  x,y,z=vtx[vi];raw_y=305-(z-.015)/S
-  if reg in ('torso','leftSleeve','rightSleeve'):
+  k=(vi,view)
+  if k not in cache:
+   x,y,z=vtx[vi]
+   sx=xc+sgn*x/S*scale_x[view];sy=305-(z-.015)/S
+   # Only upper raglan region, taper to zero before mid chest.
    xunit=abs(x)/S
-   # Only upper raglan/shoulder zone; never alter collar or central torso.
-   q=smooth((xunit-31)/12)*smooth((113-xunit)/14)
-   if q>0:
+   w=smooth((xunit-30)/14)*smooth((112-xunit)/13)*smooth((83-sy)/25)
+   if w>0:
     model_top=305-(np.interp(x,xx,zt)-.015)/S
-    sx0=xc+(x if view=='front' else -x)/S
-    target_top=np.interp(sx0,tops[view][:,0],tops[view][:,1])
-    depth=max(0,raw_y-model_top)
-    taper=smooth(1-depth/58)
-    stretch=.10*depth if view=='front' else 0
-    raw_y+=q*taper*(float(np.clip(target_top-model_top,-20,12))-stretch)
-  sy=float(np.clip(raw_y,rows[0,0]+.10,rows[-1,0]-.10))
-  sl=np.interp(sy,rows[:,0],rows[:,1]);rr=np.interp(sy,rows[:,0],rows[:,2])
-  ml=np.interp(z,zs,bs[:,0]);mr=np.interp(z,zs,bs[:,1])
-  if key=='collarLeftHalf':ml=0
-  if key=='collarRightHalf':mr=0
-  t=float(np.clip((x-ml)/max(1e-6,mr-ml),0,1))
-  if view=='back':t=1-t
-  direct=xc+(x if view=='front' else -x)/S
-  if reg=='torso':
-   f=(direct-sl)/max(1e-6,rr-sl);w=smooth((abs(f-.5)-.34)/.17);arc=math.asin(float(np.clip(2*t-1,-1,1)))/pi+.5;arc_t=.40*t+.60*arc;sx=(1-w)*direct+w*(sl+(rr-sl)*(.025+.95*arc_t))
-  elif reg in ('leftSleeve','rightSleeve'):
-   arc=math.asin(float(np.clip(2*t-1,-1,1)))/pi+.5
-   frac=.04+.92*(.20*t+.80*arc);sx=sl+(rr-sl)*frac
-  else:sx=sl+(rr-sl)*(.04+.92*t)
-  if reg in ('torso','leftSleeve','rightSleeve') and vi in dist:
-   w=smooth(1-dist[vi]/.048)
-   whole=sr[view]['whole'];l=np.interp(raw_y,whole[:,0],whole[:,1]);r=np.interp(raw_y,whole[:,0],whole[:,2]);join=float(np.clip(direct,l+1.1,r-1.1))
-   sx=(1-w)*sx+w*join;sy=(1-w)*sy+w*raw_y
-  # Atlas edge guard: keep sampling inside the template, rather than holding a
-  # hard outer-outline pixel on grazing surfaces. This preserves opaque art.
-  ix=int(np.clip(round(sx/atlasW*(safe_w-1)),0,safe_w-1));iy=int(np.clip(round(sy/atlasH*(safe_h-1)),0,safe_h-1))
-  if not safe_valid[iy,ix]:
-   ny,nx=nearest[:,iy,ix];sx=float(nx)*atlasW/(safe_w-1);sy=float(ny)*atlasH/(safe_h-1)
-  uv.data[li].uv=(float(np.clip(sx/atlasW,0,1)),float(np.clip(1-sy/atlasH,0,1)))
-print('UV face counts',counts)
+    target_top=np.interp(sx,tops[view][:,0],tops[view][:,1])
+    depth=max(0,sy-model_top)
+    offset=float(np.clip(target_top-model_top+1.25,-20,16))
+    sy+=w*max(0,1-depth/66)*offset
+   # Sleeve-only arc mapping blends away at the connected shoulder.
+   # The front/back torso never receives this nonlinear remap.
+   reg=vr.get(vi,set());side=1 if 1 in reg else -1 if -1 in reg else 0
+   if side and 0 not in reg:
+    sy0=305-(z-.015)/S
+    dz=sleeve_dist[side].get(vi,.065)
+    wlimb=smooth((sy0-49)/27)*smooth(dz/.036)
+    if wlimb>0:
+     # Angular coordinate around a smooth sleeve axis.
+     axis_x=float(np.interp(sy0,[45,60,78,100,124,145,176],[.195,.211,.221,.230,.232,.232,.231]))
+     radius_x=float(np.interp(sy0,[45,70,100,125,155,176],[.048,.052,.050,.047,.044,.042]))
+     radius_y=float(np.interp(sy0,[45,70,100,125,155,176],[.070,.067,.060,.055,.051,.049]))
+     angle=math.atan2(abs(y-seam_y)/radius_y,(side*x-axis_x)/radius_x)
+     t=1-angle/pi
+     inner=np.interp(sy,anchors_y,anchors[view][0]);outer=np.interp(sy,anchors_y,anchors[view][1])
+     uabs=inner+(outer-inner)*t
+     sx=sx*(1-wlimb)+(xc+sgn*side*uabs)*wlimb
+   # A small safe-interior guard ONLY for silhouette misses. In valid
+   # artwork areas preserve the original affine coordinates exactly.
+   ix=int(np.clip(round(sx/atlasW*(safe_w-1)),0,safe_w-1));iy=int(np.clip(round(sy/atlasH*(safe_h-1)),0,safe_h-1))
+   if not safe_valid[iy,ix]:
+    ny,nx=nearest[:,iy,ix];sx=float(nx)*atlasW/(safe_w-1);sy=float(ny)*atlasH/(safe_h-1)
+    guards+=1
+   cache[k]=(float(np.clip(sx/atlasW,0,1)),float(np.clip(1-sy/atlasH,0,1)))
+  uv.data[li].uv=cache[k]
+print('UV face counts',counts,'guarded vertices',guards,'of',len(cache))
+
 # Optional details on the real surface. All detail geometry stays separate.
 def curve(name,pts,radius,material):
  cu=bpy.data.curves.new(name,'CURVE');cu.dimensions='3D';cu.resolution_u=16;cu.bevel_depth=radius;cu.bevel_resolution=3
@@ -336,6 +349,6 @@ bpy.ops.export_scene.gltf(filepath=str(out/'short-sleeve-jersey.glb'),export_for
 bpy.context.preferences.filepaths.save_version=0
 bpy.ops.wm.save_as_mainfile(filepath=str(out/'short-sleeve-jersey.blend'))
 ev.calc_loop_triangles()
-cal['meshCalibration']={'mappingVersion':'1.1-jersey-calibrated','uvAttribute':'TEXCOORD_1','panelUvAttribute':'TEXCOORD_0','blenderUvLayer':'TemplateAtlas','faceOwnership':'front or back assigned per exterior face','faceCounts':counts,'torsoMapping':'central affine projection, arc-based edge fitting and localized upper-shoulder silhouette registration; interior silhouette guard','limbMapping':'half-wrap with shared armscye coordinates and vertical registration','geometryNotes':'connected hollow shell, locally faired armscye with outward loft, regularized side torso, rounded low collar, fitted aero-length sleeves, dropped rear hem, integrated three-pocket region with optional detail meshes'}
+cal['meshCalibration']={'mappingVersion':'1.2-jersey-planar','uvAttribute':'TEXCOORD_1','panelUvAttribute':'TEXCOORD_0','blenderUvLayer':'TemplateAtlas','faceOwnership':'continuous planar ownership cut at Blender local depth -0.002 m','faceCounts':counts,'torsoMapping':'single affine front/back projection across all printable regions; local monotonic upper-shoulder registration and interior silhouette guard','limbMapping':'sleeve-only circumferential wrap using full-view sleeve anchors, blended to shared affine projection at the raglan; true planar front/back UV seam','geometryNotes':'connected hollow shell, locally faired armscye with outward loft, regularized side torso, rounded low collar, fitted aero-length sleeves, dropped rear hem, integrated three-pocket region with optional detail meshes'}
 (out/'short-sleeve-jersey-template-calibration.json').write_text(json.dumps(cal,separators=(',',':')))
 print('geometry',len(ev.vertices),len(ev.polygons),len(ev.loop_triangles),'height',geom_max-geom_min)
