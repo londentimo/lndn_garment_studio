@@ -6,7 +6,7 @@
   "model": "road-suit.glb",
   "thumbnail": "road-suit-thumbnail.png",
   "units": "meters",
-  "assetVersion": "1.0-road-suit-graphic-fidelity",
+  "assetVersion": "1.1-road-suit-side-registration",
   "coordinateSystem": {
     "up": "+Y",
     "front": "+Z",
@@ -155,6 +155,7 @@
     "panelUvAttribute": "TEXCOORD_0",
     "textureFlipY": false,
     "fallback": "base-fabric-color",
-    "status": "verified exported GLB with actual supplied Illustrator artwork in Blender; not tested in browser."
+    "status": "Verified in Blender with supplied transparent full-template Traka artwork; browser integration not tested. Atlas geometry and UV0 unchanged; UV1 locally refined.",
+    "notes": "Use identical v1.0 atlas bounds, UV channel and processing; full template extraction must keep disconnected collar artwork. The UV1 waist registration follows the fixed sewing-line landmarks."
   }
 }
