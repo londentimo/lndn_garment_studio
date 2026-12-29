@@ -36,9 +36,9 @@ def Z(y):return .015+(305-y)*S
 # x radius in template units, front and rear depths in metres.
 B=[
 (283,76,.090,.105),(277,76,.091,.106),(267,75,.093,.107),(254,74,.093,.106),
-(237,73,.091,.106),(220,71,.091,.105),(205,69.5,.090,.103),(188,70,.090,.102),
-(174,72,.092,.103),(158,75,.097,.107),(142,78,.101,.112),(125,82,.105,.117),
-(109,85,.109,.120),(94,86,.112,.123),(79,83,.109,.119),(65,78,.104,.112),
+(237,74,.091,.106),(220,73,.091,.105),(205,72,.090,.103),(188,72,.090,.102),
+(174,74,.092,.103),(158,76,.097,.107),(142,79,.101,.112),(125,81,.104,.115),
+(109,83,.108,.118),(94,84,.110,.121),(79,82,.108,.118),(65,77,.104,.112),
 (51,71,.093,.102),(39,62,.080,.090),(28,49,.068,.078),(18,35,.057,.063)]
 def bodypt(k,t):
  yp,width,f,b=B[k];c=cos(t);s=sin(t);fr=max(0,-s);ba=max(0,s)
@@ -56,7 +56,7 @@ def bodypt(k,t):
  return x,dep,Z(y)
 body=[[v(bodypt(k,2*pi*i/N)) for i in range(N)] for k in range(len(B))]
 # Connected armscye: holes span an anatomically plausible part of each side.
-lo,hi,a=10,17,12
+lo,hi,a=11,17,12
 def in_hole(i,k):return lo<=k<hi and any((i-st)%N<2*a for st in [-a,N//2-a])
 for k in range(len(B)-1):
  for i in range(N):
@@ -68,7 +68,7 @@ for k in range(len(B)-1):
   elif yp>125 and abs(cos(t))>.89:tag=7 if cos(t)>0 else 8
   face([body[k][i],body[k][j],body[k+1][j],body[k+1][i]],tag,[(i/N,k/(len(B)-1)),((i+1)/N,k/(len(B)-1)),((i+1)/N,(k+1)/(len(B)-1)),(i/N,(k+1)/(len(B)-1))])
 # Short but almost elbow-length sleeves, with a slightly tilted upper-arm axis.
-st=[(.184,57,.064,.071,1.14),(.210,81,.059,.068,.62),(.226,108,.052,.059,.31),(.232,138,.046,.054,.15),(.232,164,.043,.050,.09),(.231,174,.0425,.049,.075),(.231,176,.0423,.0486,.075)]
+st=[(.213,64,.061,.071,1.80),(.227,88,.055,.064,.96),(.232,112,.049,.057,.35),(.232,138,.046,.054,.15),(.232,164,.043,.050,.09),(.231,174,.0425,.049,.075),(.231,176,.0423,.0486,.075)]
 for sign in [1,-1]:
  def ix(j):return j%N if sign==1 else (N//2-j)%N
  root=[]
@@ -147,6 +147,19 @@ def topology(data):
  nonman=sum(not e.is_manifold and not e.is_boundary for e in bm.edges);bm.free()
  return cc,loops,nonman
 print('SOURCE topology',topology(mesh));assert topology(mesh)==(1,4,0)
+# Smooth the sleeve/body junction only; preserve collar, cuff and hem.
+junction=set()
+for sgn in (1,-1):
+ for vv in mesh.vertices:
+  x,y,z=vv.co
+  if sgn*x>0.105 and Z(155)<z<Z(26) and abs(y)<.13:
+   junction.add(vv.index)
+vg=obj.vertex_groups.new(name='ArmscyeFairing')
+for idx in junction:
+ x,y,z=mesh.vertices[idx].co
+ edge=min(1.,max(0.,(abs(x)-.105)/.055))*min(1.,max(0.,(z-Z(155))/.045))*min(1.,max(0.,(Z(26)-z)/.045))
+ if edge>0:vg.add([idx],edge*.75,'REPLACE')
+fair=obj.modifiers.new('Local armscye fairing','SMOOTH');fair.factor=.85;fair.iterations=4;fair.vertex_group=vg.name
 sub=obj.modifiers.new('Tailored shell smoothing','SUBSURF');sub.levels=1;sub.render_levels=1
 solid=obj.modifiers.new('Thin fabric thickness','SOLIDIFY');solid.thickness=.0011;solid.offset=-1;solid.material_offset=10;solid.material_offset_rim=10
 bpy.context.view_layer.update()
@@ -224,6 +237,7 @@ for e in ev.edges:
  if a>=b:continue
  f=(xx[a:b]-P[0])/(Q[0]-P[0]);zz=P[2]+f*(Q[2]-P[2]);zt[a:b]=np.maximum(zt[a:b],zz)
 good=np.isfinite(zt);zt=np.interp(xx,xx[good],zt[good])
+safe=np.load(str(Path(__file__).with_name('safe-outline.npz')));nearest=safe['nearest'];safe_valid=safe['valid'];safe_h,safe_w=safe_valid.shape
 tops={view:np.array(cal['views'][view]['topEdge']) for view in ('front','back')}
 counts={'front':0,'back':0,'unpainted':0}
 for p in ev.polygons:
@@ -252,8 +266,8 @@ for p in ev.polygons:
     target_top=np.interp(sx0,tops[view][:,0],tops[view][:,1])
     depth=max(0,raw_y-model_top)
     taper=smooth(1-depth/58)
-    stretch=.47*depth if view=='front' else .12*depth
-    raw_y+=q*taper*(float(np.clip(target_top-model_top,-22,5))-stretch)
+    stretch=.10*depth if view=='front' else 0
+    raw_y+=q*taper*(float(np.clip(target_top-model_top,-20,12))-stretch)
   sy=float(np.clip(raw_y,rows[0,0]+.10,rows[-1,0]-.10))
   sl=np.interp(sy,rows[:,0],rows[:,1]);rr=np.interp(sy,rows[:,0],rows[:,2])
   ml=np.interp(z,zs,bs[:,0]);mr=np.interp(z,zs,bs[:,1])
@@ -263,15 +277,20 @@ for p in ev.polygons:
   if view=='back':t=1-t
   direct=xc+(x if view=='front' else -x)/S
   if reg=='torso':
-   f=(direct-sl)/max(1e-6,rr-sl);w=smooth((abs(f-.5)-.38)/.13);sx=(1-w)*direct+w*(sl+(rr-sl)*(.022+.956*t))
+   f=(direct-sl)/max(1e-6,rr-sl);w=smooth((abs(f-.5)-.34)/.17);arc=math.asin(float(np.clip(2*t-1,-1,1)))/pi+.5;arc_t=.40*t+.60*arc;sx=(1-w)*direct+w*(sl+(rr-sl)*(.025+.95*arc_t))
   elif reg in ('leftSleeve','rightSleeve'):
    arc=math.asin(float(np.clip(2*t-1,-1,1)))/pi+.5
-   frac=.018+.964*(.48*t+.52*arc);sx=sl+(rr-sl)*frac
+   frac=.04+.92*(.20*t+.80*arc);sx=sl+(rr-sl)*frac
   else:sx=sl+(rr-sl)*(.04+.92*t)
   if reg in ('torso','leftSleeve','rightSleeve') and vi in dist:
    w=smooth(1-dist[vi]/.048)
-   whole=sr[view]['whole'];l=np.interp(raw_y,whole[:,0],whole[:,1]);r=np.interp(raw_y,whole[:,0],whole[:,2]);join=float(np.clip(direct,l+.4,r-.4))
+   whole=sr[view]['whole'];l=np.interp(raw_y,whole[:,0],whole[:,1]);r=np.interp(raw_y,whole[:,0],whole[:,2]);join=float(np.clip(direct,l+1.1,r-1.1))
    sx=(1-w)*sx+w*join;sy=(1-w)*sy+w*raw_y
+  # Atlas edge guard: keep sampling inside the template, rather than holding a
+  # hard outer-outline pixel on grazing surfaces. This preserves opaque art.
+  ix=int(np.clip(round(sx/atlasW*(safe_w-1)),0,safe_w-1));iy=int(np.clip(round(sy/atlasH*(safe_h-1)),0,safe_h-1))
+  if not safe_valid[iy,ix]:
+   ny,nx=nearest[:,iy,ix];sx=float(nx)*atlasW/(safe_w-1);sy=float(ny)*atlasH/(safe_h-1)
   uv.data[li].uv=(float(np.clip(sx/atlasW,0,1)),float(np.clip(1-sy/atlasH,0,1)))
 print('UV face counts',counts)
 # Optional details on the real surface. All detail geometry stays separate.
@@ -317,6 +336,6 @@ bpy.ops.export_scene.gltf(filepath=str(out/'short-sleeve-jersey.glb'),export_for
 bpy.context.preferences.filepaths.save_version=0
 bpy.ops.wm.save_as_mainfile(filepath=str(out/'short-sleeve-jersey.blend'))
 ev.calc_loop_triangles()
-cal['meshCalibration']={'mappingVersion':'1.0-jersey-calibrated','uvAttribute':'TEXCOORD_1','panelUvAttribute':'TEXCOORD_0','blenderUvLayer':'TemplateAtlas','faceOwnership':'front or back assigned per exterior face','faceCounts':counts,'torsoMapping':'central affine projection plus edge fitting and localized upper-shoulder silhouette registration','limbMapping':'half-wrap with shared armscye coordinates and vertical registration','geometryNotes':'connected hollow shell, rounded low collar, fitted aero-length sleeves, dropped rear hem, integrated three-pocket region with optional detail meshes'}
+cal['meshCalibration']={'mappingVersion':'1.1-jersey-calibrated','uvAttribute':'TEXCOORD_1','panelUvAttribute':'TEXCOORD_0','blenderUvLayer':'TemplateAtlas','faceOwnership':'front or back assigned per exterior face','faceCounts':counts,'torsoMapping':'central affine projection, arc-based edge fitting and localized upper-shoulder silhouette registration; interior silhouette guard','limbMapping':'half-wrap with shared armscye coordinates and vertical registration','geometryNotes':'connected hollow shell, locally faired armscye with outward loft, regularized side torso, rounded low collar, fitted aero-length sleeves, dropped rear hem, integrated three-pocket region with optional detail meshes'}
 (out/'short-sleeve-jersey-template-calibration.json').write_text(json.dumps(cal,separators=(',',':')))
 print('geometry',len(ev.vertices),len(ev.polygons),len(ev.loop_triangles),'height',geom_max-geom_min)
