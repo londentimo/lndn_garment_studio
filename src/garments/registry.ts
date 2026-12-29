@@ -10,6 +10,7 @@ interface RawRegion {
   projectArtwork?: boolean
   panelUpload?: boolean
   defaultColor?: string
+  fabric?: string
 }
 
 interface RawGarmentConfig extends Omit<GarmentConfig, 'regions'> {
@@ -58,6 +59,7 @@ function normalizeRegion(region: RawRegion): GarmentRegion {
     projectArtwork: interior ? false : region.projectArtwork !== false,
     panelUpload: interior ? false : region.panelUpload !== false && region.id !== 'body',
     defaultColor: region.defaultColor,
+    fabric: region.fabric,
   }
 }
 

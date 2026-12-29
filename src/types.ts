@@ -1,3 +1,5 @@
+import type { FabricMaterialsConfig } from './materials/fabricRegions'
+
 export type ArtworkSide = 'front' | 'back'
 
 export type PreviewBackground = 'light' | 'dark'
@@ -30,6 +32,8 @@ export interface GarmentRegion {
   projectArtwork: boolean
   panelUpload: boolean
   defaultColor?: string
+  /** Fabric preset id for this region; overrides its zone. */
+  fabric?: string
 }
 
 export interface FabricDefaults {
@@ -86,6 +90,7 @@ export interface GarmentConfig {
   zipperDetailPrefix?: string
   pocketDetailPrefix?: string
   fabricDefaults?: FabricDefaults
+  fabricMaterials?: FabricMaterialsConfig
   assetVersion?: string
   templateMapping?: TemplateMapping
 }

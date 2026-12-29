@@ -100,6 +100,23 @@
     }
   ],
   "detailPrefix": "Detail_",
+  "fabricMaterials": {
+    "default": "woven-windproof",
+    "zones": [
+      {
+        "id": "body",
+        "label": "Body",
+        "preset": "woven-windproof",
+        "regions": ["body", "collar", "hem", "left-side-panel", "right-side-panel"]
+      },
+      {
+        "id": "sleeves",
+        "label": "Sleeves",
+        "preset": "woven-windproof",
+        "regions": ["left-sleeve", "right-sleeve", "left-cuff", "right-cuff"]
+      }
+    ]
+  },
   "statistics": {
     "fabricVertices": 22756,
     "fabricPolygons": 22760,

@@ -25,6 +25,11 @@ import {
   type ArtworkProjectionState,
   type ProjectionUniforms,
 } from './projectionMaterial'
+import { FABRIC_PRESETS, type FabricPresetId } from '../materials/fabricPresets'
+import { defaultFabricAssignment, defaultFabricPreset, type FabricAssignment } from '../materials/fabricRegions'
+import { assignFabricFrames } from './fabric/fabricFrames'
+import { setFabricPreset } from './fabric/fabricShader'
+import { disposeFabricMaps } from './fabric/fabricTextures'
 import { fallbackArtworkLandmarks } from '../artwork/landmarks'
 import {
   applyDetailShader,
@@ -43,6 +48,8 @@ import {
 
 const LIGHT_BG = new THREE.Color('#d9d8d4')
 const DARK_BG = new THREE.Color('#2b2c2e')
+// Close enough to inspect millimetre-scale textile detail.
+const MAX_ZOOM = 12
 
 const PRESET_AZIMUTH: Record<CameraPreset, number> = {
   front: 0,
@@ -97,6 +104,7 @@ export class GarmentViewer {
   private innerColor: string | null = null
   private interiorColor = '#8d8a84'
   private zipperVisible = true
+  private fabricAssignment: { garmentId: string; assignment: FabricAssignment } | null = null
   private frameId = 0
   private disposed = false
   private cameraAnim: { from: THREE.Spherical; to: THREE.Spherical; start: number } | null = null
@@ -133,7 +141,7 @@ export class GarmentViewer {
     this.controls.enablePan = true
     this.controls.screenSpacePanning = true
     this.controls.minZoom = 0.55
-    this.controls.maxZoom = 3.2
+    this.controls.maxZoom = MAX_ZOOM
     this.controls.target.copy(this.target)
     this.controls.autoRotate = false
     this.controls.autoRotateSpeed = 0.7
@@ -173,6 +181,7 @@ export class GarmentViewer {
     const panelMaterials = new Map<string, THREE.MeshStandardMaterial>()
     const regionByMaterial = new Map(config.regions.map((region) => [region.material, region]))
     let hasUv1 = false
+    const fabricPanels: Parameters<typeof assignFabricFrames>[0] = []
 
     root.traverse((object) => {
       if (!(object instanceof THREE.Mesh)) return
@@ -194,7 +203,8 @@ export class GarmentViewer {
         })
         std.name = name
         if (!isDetail) {
-          applyProjectionShader(std, uniforms, !isInterior, regionKindFromMaterial(name))
+          const local = applyProjectionShader(std, uniforms, !isInterior, regionKindFromMaterial(name))
+          if (region) fabricPanels.push({ regionId: region.id, mesh: object, uniforms: local.fabric })
           std.userData.projectArtwork = !isInterior
           fabricMaterials.push(std)
           std.userData.regionId = region?.id ?? null
@@ -214,6 +224,7 @@ export class GarmentViewer {
     })
 
     this.scene.add(root)
+    assignFabricFrames(fabricPanels)
     computeStudioOcclusion(root, exteriorMeshes)
     const bounds = new THREE.Box3().setFromObject(root)
     const projectionBounds = computeProjectionBounds(root, {
@@ -229,6 +240,7 @@ export class GarmentViewer {
     this.garment = { config, root, bounds, projectionBounds, fabricMaterials, detailObjects, panelMaterials, hasUv1 }
     this.uniforms = uniforms
     this.applyFabricColor()
+    this.applyFabricMaterials()
     this.applyArtworkUniforms()
     this.setZipperVisible(this.zipperVisible)
     this.frameGarment()
@@ -321,6 +333,12 @@ export class GarmentViewer {
     this.alignmentVisible = visible
     this.alignmentGroup.visible = visible
     this.updateAlignmentOverlay()
+  }
+
+  /** Sets the fabric preset of each region. Safe to call before the garment loads. */
+  setFabricMaterials(garmentId: string, assignment: FabricAssignment): void {
+    this.fabricAssignment = { garmentId, assignment: { ...assignment } }
+    this.applyFabricMaterials()
   }
 
   setFabricColor(hex: string): void {
@@ -503,6 +521,7 @@ export class GarmentViewer {
     this.resizeObserver.disconnect()
     this.controls.dispose()
     this.clearGarment()
+    disposeFabricMaps()
     this.renderer.dispose()
   }
 
@@ -570,6 +589,24 @@ export class GarmentViewer {
     this.camera.top = halfH
     this.camera.bottom = -halfH
     this.camera.updateProjectionMatrix()
+  }
+
+  private applyFabricMaterials(): void {
+    if (!this.garment) return
+    const { config, fabricMaterials } = this.garment
+    const fallback = defaultFabricPreset(config)
+    const assignment =
+      this.fabricAssignment?.garmentId === config.id ? this.fabricAssignment.assignment : defaultFabricAssignment(config)
+    for (const material of fabricMaterials) {
+      const local = material.userData.projectionUniforms as ProjectionUniforms | undefined
+      if (!local) continue
+      const regionId = material.userData.regionId as string | null
+      const preset: FabricPresetId = (regionId && assignment[regionId]) || fallback
+      // Linings are mostly hidden and read better with a quieter surface.
+      const strength = regionId === 'interior' ? 0.5 : 1
+      setFabricPreset(local.fabric, preset, strength)
+      material.roughness = FABRIC_PRESETS[preset].roughness
+    }
   }
 
   private applyFabricColor(): void {

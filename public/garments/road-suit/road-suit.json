@@ -114,6 +114,19 @@
   "detailPrefix": "Detail_",
   "zipperDetailPrefix": "Detail_Zipper",
   "pocketDetailPrefix": "Detail_Pocket",
+  "fabricMaterials": {
+    "default": "technical-knit",
+    "zones": [
+      { "id": "torso", "label": "Torso", "preset": "technical-knit", "regions": ["body", "collar", "back-pocket"] },
+      { "id": "sleeves", "label": "Sleeves", "preset": "technical-knit", "regions": ["left-sleeve", "right-sleeve"] },
+      {
+        "id": "shorts",
+        "label": "Shorts",
+        "preset": "stretch-lycra",
+        "regions": ["shorts", "left-leg", "right-leg", "left-leg-gripper", "right-leg-gripper", "inner-shorts"]
+      }
+    ]
+  },
   "fabricDefaults": {
     "upper": "#eee7dc",
     "shorts": "#231f20",

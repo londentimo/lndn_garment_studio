@@ -97,6 +97,7 @@ export function injectStudioLighting(
   shader: THREE.WebGLProgramParametersWithUniforms,
   uniforms: StudioLightingUniforms,
   sheenScale = 1,
+  body = lightingBody(sheenScale),
 ): void {
   shader.uniforms.uColorCheck = uniforms.uColorCheck
   shader.uniforms.uStudioYaw = uniforms.uStudioYaw
@@ -108,7 +109,7 @@ export function injectStudioLighting(
   const end = shader.fragmentShader.indexOf(marker)
   if (start < 0 || end < 0) throw new Error('Studio lighting shader is incompatible with this three.js version.')
   shader.fragmentShader =
-    shader.fragmentShader.slice(0, start) + lightingBody(sheenScale) + shader.fragmentShader.slice(end + marker.length)
+    shader.fragmentShader.slice(0, start) + body + shader.fragmentShader.slice(end + marker.length)
   shader.fragmentShader = shader.fragmentShader
     .replace('#include <common>', `#include <common>\n${STUDIO_FRAGMENT_PARS}`)
     .replace('#include <tonemapping_fragment>', '')
