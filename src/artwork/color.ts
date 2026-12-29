@@ -16,6 +16,7 @@ export function normalizeHex(value: string): string | null {
 export function detectFabricColor(image: ImageData): string {
   const { data, width, height } = image
   const buckets = new Map<number, { count: number; r: number; g: number; b: number }>()
+  const white = { count: 0, r: 0, g: 0, b: 0 }
   const marginX = Math.floor(width * 0.18)
   const marginY = Math.floor(height * 0.18)
 
@@ -29,7 +30,13 @@ export function detectFabricColor(image: ImageData): string {
       const b = data[i + 2]
       const max = Math.max(r, g, b)
       const min = Math.min(r, g, b)
-      if (max > 242 && min > 230) continue
+      if (max > 242 && min > 230) {
+        white.count += 1
+        white.r += r
+        white.g += g
+        white.b += b
+        continue
+      }
       const key = ((r >> 4) << 8) | ((g >> 4) << 4) | (b >> 4)
       const bucket = buckets.get(key) ?? { count: 0, r: 0, g: 0, b: 0 }
       bucket.count += 1
@@ -45,7 +52,11 @@ export function detectFabricColor(image: ImageData): string {
     if (!best || bucket.count > best.count) best = bucket
   }
 
-  if (!best || best.count === 0) return '#d7d4ce'
+  if (!best || best.count === 0) {
+    // All-white artwork keeps its own white as the fallback fabric color.
+    if (white.count > 0) return rgbToHex(white.r / white.count, white.g / white.count, white.b / white.count)
+    return '#d7d4ce'
+  }
   return rgbToHex(best.r / best.count, best.g / best.count, best.b / best.count)
 }
 

@@ -27,6 +27,11 @@ import {
 } from './projectionMaterial'
 import { fallbackArtworkLandmarks } from '../artwork/landmarks'
 import {
+  applyDetailShader,
+  computeStudioOcclusion,
+  createStudioLightingUniforms,
+} from './studioLighting'
+import {
   computeModelLandmarks,
   computeProjectionBounds,
   computeSleeveFrames,
@@ -65,10 +70,7 @@ export class GarmentViewer {
   private readonly camera: THREE.OrthographicCamera
   private readonly controls: OrbitControls
   private readonly loader = new GLTFLoader()
-  private readonly hemi: THREE.HemisphereLight
-  private readonly key: THREE.DirectionalLight
-  private readonly fill: THREE.DirectionalLight
-  private readonly rim: THREE.DirectionalLight
+  private readonly lighting = createStudioLightingUniforms()
   private garment: LoadedGarment | null = null
   private uniforms: ProjectionUniforms | null = null
   private frontArt: ArtworkProjectionState = {
@@ -136,15 +138,6 @@ export class GarmentViewer {
     this.controls.autoRotate = false
     this.controls.autoRotateSpeed = 0.7
 
-    this.hemi = new THREE.HemisphereLight(0xf4f1ea, 0xb7b3ab, 1.05)
-    this.key = new THREE.DirectionalLight(0xffffff, 1.15)
-    this.key.position.set(-0.8, 1.6, 1.8)
-    this.key.castShadow = false
-    this.fill = new THREE.DirectionalLight(0xf3f0ea, 0.55)
-    this.fill.position.set(1.4, 0.7, 0.9)
-    this.rim = new THREE.DirectionalLight(0xffffff, 0.38)
-    this.rim.position.set(0.1, 1.1, -1.8)
-    this.scene.add(this.hemi, this.key, this.fill, this.rim)
     this.alignmentGroup.name = 'alignment-overlay'
     this.alignmentGroup.visible = false
     this.scene.add(this.alignmentGroup)
@@ -173,7 +166,8 @@ export class GarmentViewer {
     this.interiorColor = config.fabricDefaults?.interior ?? '#8d8a84'
     const gltf = await this.loader.loadAsync(modelUrl)
     const root = gltf.scene
-    const uniforms = createProjectionUniforms(config)
+    const uniforms = createProjectionUniforms(config, this.lighting)
+    const exteriorMeshes: THREE.Mesh[] = []
     const fabricMaterials: THREE.MeshStandardMaterial[] = []
     const detailObjects: THREE.Object3D[] = []
     const panelMaterials = new Map<string, THREE.MeshStandardMaterial>()
@@ -206,6 +200,9 @@ export class GarmentViewer {
           std.userData.regionId = region?.id ?? null
           std.userData.defaultColor = region?.defaultColor ?? null
           if (region) panelMaterials.set(region.id, std)
+          if (!isInterior) exteriorMeshes.push(object)
+        } else {
+          applyDetailShader(std, this.lighting)
         }
         material.dispose()
         return std
@@ -217,6 +214,7 @@ export class GarmentViewer {
     })
 
     this.scene.add(root)
+    computeStudioOcclusion(root, exteriorMeshes)
     const bounds = new THREE.Box3().setFromObject(root)
     const projectionBounds = computeProjectionBounds(root, {
       minX: config.projection.modelBounds.x[0],
@@ -352,26 +350,7 @@ export class GarmentViewer {
   }
 
   setViewMode(mode: ViewMode): void {
-    const colorCheck = mode === 'color-check'
-    if (colorCheck) {
-      this.hemi.intensity = 1
-      this.key.intensity = 0
-      this.fill.intensity = 0
-      this.rim.intensity = 0
-      this.key.castShadow = false
-    } else {
-      this.hemi.intensity = 1.05
-      this.key.intensity = 1.15
-      this.fill.intensity = 0.55
-      this.rim.intensity = 0.38
-      this.key.castShadow = false
-    }
-    if (this.uniforms) this.uniforms.uColorCheck.value = colorCheck ? 1 : 0
-    if (!this.garment) return
-    for (const material of this.garment.fabricMaterials) {
-      const localUniforms = material.userData.projectionUniforms as ProjectionUniforms | undefined
-      if (localUniforms) localUniforms.uColorCheck.value = colorCheck ? 1 : 0
-    }
+    this.lighting.uColorCheck.value = mode === 'color-check' ? 1 : 0
   }
 
   setZipperVisible(visible: boolean): void {
@@ -479,7 +458,7 @@ export class GarmentViewer {
       }
       this.renderer.setPixelRatio(1)
       this.renderer.setRenderTarget(target)
-      this.renderer.render(this.scene, this.camera)
+      this.renderFrame()
 
       const pixels = new Uint8Array(exportWidth * exportHeight * 4)
       this.renderer.readRenderTargetPixels(target, 0, 0, exportWidth, exportHeight, pixels)
@@ -542,6 +521,14 @@ export class GarmentViewer {
       if (t >= 1) this.cameraAnim = null
     }
     this.controls.update()
+    this.renderFrame()
+  }
+
+  private renderFrame(): void {
+    const dx = this.camera.position.x - this.controls.target.x
+    const dz = this.camera.position.z - this.controls.target.z
+    const length = Math.hypot(dx, dz)
+    if (length > 1e-4) this.lighting.uStudioYaw.value.set(dx / length, dz / length)
     this.renderer.render(this.scene, this.camera)
   }
 

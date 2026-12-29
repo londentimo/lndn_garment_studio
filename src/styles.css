@@ -1019,6 +1019,34 @@ input[type='range']::-moz-range-thumb {
   background: #111;
 }
 
+.color-reference {
+  position: absolute;
+  top: 64px;
+  left: 24px;
+  width: min(24%, 220px);
+  min-width: 132px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  z-index: 1;
+}
+
+.color-reference button {
+  height: 28px;
+  justify-content: space-between;
+  font-size: 12px;
+}
+
+.color-reference img {
+  display: block;
+  width: 100%;
+  max-height: 46vh;
+  object-fit: contain;
+  object-position: left top;
+  pointer-events: none;
+}
+
 .export-wrap {
   position: relative;
 }
@@ -1112,6 +1140,17 @@ input[type='range']::-moz-range-thumb {
 
   .canvas-top {
     inset: 15px;
+  }
+
+  .color-reference {
+    top: 58px;
+    left: 15px;
+    min-width: 120px;
+    width: 120px;
+  }
+
+  .color-reference img {
+    max-height: 150px;
   }
 
   .view-toolbar {

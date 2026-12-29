@@ -18,6 +18,11 @@ export function Viewport() {
   const studio = useStudio()
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const [zoom, setZoom] = useState(1)
+  const [referenceOpen, setReferenceOpen] = useState(() => !window.matchMedia('(max-width: 760px)').matches)
+  const backFacing = studio.cameraPreset === 'back' || studio.cameraPreset === 'back-quarter'
+  const preferred = backFacing ? studio.back : studio.front
+  const reference = preferred.originalUrl ? preferred : backFacing ? studio.front : studio.back
+  const referenceSide = reference === studio.back ? 'back' : 'front'
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -82,6 +87,20 @@ export function Viewport() {
           <div className="atlas-debug-label">Texture atlas</div>
           <img src={studio.atlasPreviewUrl} alt="Generated texture atlas" />
         </div>
+      ) : null}
+      {studio.viewMode === 'color-check' && reference.originalUrl ? (
+        <aside className="color-reference" aria-label="Original artwork reference">
+          <button
+            type="button"
+            aria-expanded={referenceOpen}
+            title="Unlit original upload for color comparison"
+            onClick={() => setReferenceOpen((open) => !open)}
+          >
+            Original {referenceSide}
+            <span aria-hidden="true">{referenceOpen ? '−' : '+'}</span>
+          </button>
+          {referenceOpen ? <img src={reference.originalUrl} alt={`Original ${referenceSide} artwork`} /> : null}
+        </aside>
       ) : null}
       {studio.exporting ? <div className="viewport-status">Preparing PNG</div> : null}
       {studio.exportError ? <div className="viewport-status error">{studio.exportError}</div> : null}

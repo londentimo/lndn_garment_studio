@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import type { ArtworkAdjustments, ArtworkLandmarks, GarmentConfig } from '../types'
 import { fallbackArtworkLandmarks } from '../artwork/landmarks'
+import { createStudioLightingUniforms, injectStudioLighting, type StudioLightingUniforms } from './studioLighting'
 import {
   emptySleeveBands,
   sleeveBandsToTexture,
@@ -42,7 +43,7 @@ export interface ProjectionUniforms {
   uPanelMap: { value: THREE.Texture | null }
   uHasPanel: { value: number }
   uUseAtlas: { value: number }
-  uColorCheck: { value: number }
+  lighting: StudioLightingUniforms
   uModelY: { value: THREE.Vector4 }
   uModelY2: { value: THREE.Vector3 }
   uModelX: { value: THREE.Vector4 }
@@ -81,7 +82,6 @@ const FRAGMENT_PARS = `
 varying vec3 vGarmentWorldPos;
 varying vec3 vGarmentWorldNormal;
 varying vec2 vGarmentUv;
-uniform float uColorCheck;
 uniform sampler2D uFrontMap;
 uniform sampler2D uBackMap;
 uniform sampler2D uFrontBands;
@@ -234,6 +234,10 @@ float sleeveFrontWeight(vec3 worldPos, vec3 shoulder, vec3 cuff) {
 const FRAGMENT_APPLY = `
 if (uUseAtlas > 0.5 && uProjectArtwork > 0.5) {
   vec3 mapped = diffuseColor.rgb;
+#ifdef USE_MAP
+  // Sample the atlas directly so no material tint can reach the artwork.
+  mapped = sampledDiffuseColor.rgb;
+#endif
   if (uHasPanel > 0.5) {
     vec4 panel = texture2D(uPanelMap, vGarmentUv);
     mapped = mix(mapped, panel.rgb, panel.a);
@@ -293,13 +297,10 @@ if (!gl_FrontFacing && uProjectArtwork > 0.5 && uColorCheck < 0.5) {
 }
 `
 
-const FRAGMENT_COLOR_CHECK = `
-if (uColorCheck > 0.5) {
-  gl_FragColor = vec4(diffuseColor.rgb, diffuseColor.a);
-}
-`
-
-export function createProjectionUniforms(config: GarmentConfig): ProjectionUniforms {
+export function createProjectionUniforms(
+  config: GarmentConfig,
+  lighting: StudioLightingUniforms = createStudioLightingUniforms(),
+): ProjectionUniforms {
   const bounds = config.projection.modelBounds
   const emptyBands = sleeveBandsToTexture(emptySleeveBands())
   return {
@@ -335,7 +336,7 @@ export function createProjectionUniforms(config: GarmentConfig): ProjectionUnifo
     uPanelMap: { value: null },
     uHasPanel: { value: 0 },
     uUseAtlas: { value: 0 },
-    uColorCheck: { value: 0 },
+    lighting,
     uModelY: { value: new THREE.Vector4(0.819, 0.701, 0.676, 0.461) },
     uModelY2: { value: new THREE.Vector3(0.109, 0.004, 0.04) },
     uModelX: { value: new THREE.Vector4(-0.181, 0.182, -0.092, 0.094) },
@@ -365,7 +366,6 @@ export function cloneProjectionUniforms(
     uPanelMap: { value: null },
     uHasPanel: { value: 0 },
     uUseAtlas: { value: 0 },
-    uColorCheck: { value: uniforms.uColorCheck.value },
   }
 }
 
@@ -377,7 +377,9 @@ export function applyProjectionShader(
 ): ProjectionUniforms {
   const localUniforms = cloneProjectionUniforms(uniforms, projectArtwork, regionKind)
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, localUniforms)
+    const { lighting, ...projection } = localUniforms
+    Object.assign(shader.uniforms, projection)
+    injectStudioLighting(shader, lighting)
 
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\n${VERTEX_PARS}`)
@@ -386,10 +388,9 @@ export function applyProjectionShader(
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\n${FRAGMENT_PARS}`)
       .replace('#include <color_fragment>', `#include <color_fragment>\n${FRAGMENT_APPLY}`)
-      .replace('#include <opaque_fragment>', `#include <opaque_fragment>\n${FRAGMENT_COLOR_CHECK}`)
   }
   material.customProgramCacheKey = () =>
-    `garment-projection-v24-${projectArtwork ? 'ext' : 'int'}-${regionKind}`
+    `garment-projection-v25-${projectArtwork ? 'ext' : 'int'}-${regionKind}`
   material.needsUpdate = true
   material.userData.projectionUniforms = localUniforms
   return localUniforms
