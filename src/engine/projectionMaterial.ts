@@ -395,7 +395,7 @@ export function applyProjectionShader(
       .replace('#include <color_fragment>', `#include <color_fragment>\n${FRAGMENT_APPLY}`)
   }
   material.customProgramCacheKey = () =>
-    `garment-projection-v26-${projectArtwork ? 'ext' : 'int'}-${regionKind}`
+    `garment-projection-v27-${projectArtwork ? 'ext' : 'int'}-${regionKind}`
   material.needsUpdate = true
   material.userData.projectionUniforms = localUniforms
   return localUniforms

@@ -1,8 +1,9 @@
 import * as THREE from 'three'
 import { FABRIC_PRESETS, type FabricPattern, type FabricPresetId } from '../../materials/fabricPresets'
+import { FABRIC_LOBE_ATTRIBUTE, FABRIC_RESPONSE_ATTRIBUTE } from './fabricBlend'
 import { getFabricMaps } from './fabricTextures'
 
-/** Per-region fabric state. Switching presets only updates these uniforms. */
+/** Per-region fabric texture state. Broad shading comes from blended vertex attributes. */
 export interface FabricUniforms {
   uFabricMicro: { value: THREE.Texture | null }
   uFabricSurface: { value: THREE.Texture | null }
@@ -15,15 +16,11 @@ export interface FabricUniforms {
   uFabricPattern: { value: THREE.Vector3 }
   /** Shared reveal of mid-scale detail, 0 in full view to 1 when zoomed in. */
   uFabricZoom: { value: number }
-  /** Lustre and bloom. */
-  uFabricForm: { value: THREE.Vector2 }
-  /** Roughness, roughness variation, specular strength, anisotropy. */
-  uFabricLobe: { value: THREE.Vector4 }
-  /** Sheen strength, sheen roughness, sheen tint, overall strength. */
-  uFabricSheen: { value: THREE.Vector4 }
+  /** Roughness variation and overall strength. */
+  uFabricDetail: { value: THREE.Vector2 }
 }
 
-const PATTERN_INDEX: Record<FabricPattern, number> = { none: 0, mesh: 1, ripstop: 2, rib: 3 }
+const PATTERN_INDEX: Record<FabricPattern, number> = { none: 0, ripstop: 1, rib: 2 }
 
 export function createFabricUniforms(): FabricUniforms {
   return {
@@ -34,9 +31,7 @@ export function createFabricUniforms(): FabricUniforms {
     uFabricSurfaceParams: { value: new THREE.Vector4(1, 1, 0, 0) },
     uFabricPattern: { value: new THREE.Vector3(0, 1, 0) },
     uFabricZoom: { value: 0 },
-    uFabricForm: { value: new THREE.Vector2() },
-    uFabricLobe: { value: new THREE.Vector4(1, 0, 0, 0) },
-    uFabricSheen: { value: new THREE.Vector4() },
+    uFabricDetail: { value: new THREE.Vector2() },
   }
 }
 
@@ -51,9 +46,7 @@ export function setFabricPreset(uniforms: FabricUniforms, id: FabricPresetId, st
   uniforms.uFabricMicroParams.value.set(1 / (pitch * p.repeats), period, p.normalStrength, p.cavity)
   uniforms.uFabricSurfaceParams.value.set(1000 / p.surfaceTileMm, p.surfaceFeatureMm / 1000, p.surfaceNormal, p.surfaceCavity)
   uniforms.uFabricPattern.value.set(PATTERN_INDEX[p.pattern], 1000 / p.patternPitchMm, p.patternStrength)
-  uniforms.uFabricForm.value.set(p.lustre, p.bloom)
-  uniforms.uFabricLobe.value.set(p.roughness, p.roughnessVariation, p.specular, p.anisotropy)
-  uniforms.uFabricSheen.value.set(p.sheen, p.sheenRoughness, p.sheenTint, strength)
+  uniforms.uFabricDetail.value.set(p.roughnessVariation, strength)
 }
 
 /** Maps camera zoom to the reveal of mid-scale fabric detail. */
@@ -81,9 +74,11 @@ uniform vec4 uFabricMicroParams;
 uniform vec4 uFabricSurfaceParams;
 uniform vec3 uFabricPattern;
 uniform float uFabricZoom;
-uniform vec2 uFabricForm;
-uniform vec4 uFabricLobe;
-uniform vec4 uFabricSheen;
+uniform vec2 uFabricDetail;
+// Roughness, specular, anisotropy, sheen.
+varying vec4 vFabricLobe;
+// Sheen roughness, sheen tint, lustre, bloom.
+varying vec4 vFabricResponse;
 
 const float FABRIC_LUSTRE_MEAN = 0.3;
 const float FABRIC_BLOOM_MEAN = 0.22;
@@ -101,7 +96,7 @@ vec4 fabricDecode(vec4 t) {
 // Fades a periodic layer out well before it nears the pixel Nyquist limit.
 float fabricResolve(float period, float footprint) {
   float pixels = period / max(footprint, 1e-7);
-  return smoothstep(3.5, 8.0, pixels);
+  return smoothstep(3.2, 6.5, pixels);
 }
 
 float fabricFootprint(vec2 dx, vec2 dy) {
@@ -113,13 +108,10 @@ struct FabricSample {
   vec3 slope;
   float cavity;
   float rough;
-  float lost;
   float pattern;
 };
 
-void fabricLayer(sampler2D map, vec4 params, vec2 uv, vec2 dx, vec2 dy, float footprint, vec3 t, vec3 b, float w, inout FabricSample s) {
-  float vis = fabricResolve(params.y, footprint);
-  s.lost += (1.0 - vis) * w;
+void fabricLayer(sampler2D map, vec4 params, vec2 uv, vec2 dx, vec2 dy, float vis, vec3 t, vec3 b, float w, inout FabricSample s) {
   if (vis <= 0.0) return;
   vec4 m = fabricDecode(textureGrad(map, uv, dx, dy)) * (vis * w);
   s.slope += (t * m.x + b * m.y) * params.z;
@@ -150,16 +142,6 @@ vec3 fabricPattern(vec2 p, vec2 dx, vec2 dy) {
   float amp = uFabricPattern.z * fabricReveal();
   const float TAU = 6.2831853;
   if (kind < 1.5) {
-    // Staggered mesh cells of an engineered knit.
-    vec2 g = vec2(q.x + q.y, q.x - q.y) * 0.7071;
-    float k = fabricWave(length(f) * 0.7071);
-    vec2 c = cos(TAU * g);
-    vec2 sn = sin(TAU * g);
-    float sx = (sn.x * c.y + c.x * sn.y) * 0.7071;
-    float sy = (sn.x * c.y - c.x * sn.y) * 0.7071;
-    return vec3(c.x * c.y * 1.4, sx * 0.5, sy * 0.5) * k * amp;
-  }
-  if (kind < 2.5) {
     float d = 0.16;
     vec2 l = vec2(fabricPulse(q.x, f.x, d), fabricPulse(q.y, f.y, d));
     vec2 k = vec2(fabricWave(f.x * 1.3), fabricWave(f.y * 1.3));
@@ -176,11 +158,11 @@ void fabricPlane(vec2 p, vec2 dx, vec2 dy, vec3 t, vec3 b, float w, inout Fabric
   float footprint = fabricFootprint(dx, dy);
   float sm = uFabricMicroParams.x;
   float ss = uFabricSurfaceParams.x;
-  fabricLayer(uFabricMicro, uFabricMicroParams, p * sm, dx * sm, dy * sm, footprint, t, b, w, s);
-  float keep = s.lost;
+  fabricLayer(uFabricMicro, uFabricMicroParams, p * sm, dx * sm, dy * sm, fabricResolve(uFabricMicroParams.y, footprint), t, b, w, s);
   vec4 surface = uFabricSurfaceParams * vec4(1.0, 1.0, fabricReveal(), fabricReveal());
-  fabricLayer(uFabricSurface, surface, p * ss, dx * ss, dy * ss, footprint, t, b, w, s);
-  s.lost = keep;
+  // Irregular grain tolerates a smaller footprint than periodic stitches.
+  float grainVis = smoothstep(1.8, 4.0, surface.y / max(footprint, 1e-7));
+  fabricLayer(uFabricSurface, surface, p * ss, dx * ss, dy * ss, grainVis, t, b, w, s);
   vec3 pat = fabricPattern(p, dx, dy) * w;
   s.pattern += pat.x;
   s.slope += t * pat.y + b * pat.z;
@@ -189,7 +171,7 @@ void fabricPlane(vec2 p, vec2 dx, vec2 dy, vec3 t, vec3 b, float w, inout Fabric
 // Triplanar projection in metres keeps one physical scale on every panel and
 // never reads the artwork UVs.
 FabricSample fabricSample(vec3 worldPos, vec3 worldNormal) {
-  FabricSample s = FabricSample(vec3(0.0), 0.0, 0.0, 0.0, 0.0);
+  FabricSample s = FabricSample(vec3(0.0), 0.0, 0.0, 0.0);
   vec3 p = uFabricFrame * worldPos;
   vec3 n = uFabricFrame * worldNormal;
   vec3 dpx = dFdx(p);
@@ -236,7 +218,7 @@ float fabricClothSheen(float nv, float rough) {
 vec3 fabricShade(vec3 albedo, vec3 viewNormal) {
   vec3 worldNormal = normalize((vec4(viewNormal, 0.0) * viewMatrix).xyz);
   vec3 n = fabricToRig(worldNormal);
-  float strength = uFabricSheen.w;
+  float strength = uFabricDetail.y;
   FabricSample s = fabricSample(vGarmentWorldPos, worldNormal);
   vec3 slope = fabricToRig(s.slope) * strength;
   slope -= n * dot(slope, n);
@@ -261,24 +243,23 @@ vec3 fabricShade(vec3 albedo, vec3 viewNormal) {
   float peak = max(albedo.r, max(albedo.g, albedo.b));
   float guard = 1.0 - smoothstep(0.0, 0.35, peak) * 0.85;
 
-  // Unresolved micro detail widens the lobe instead of aliasing.
-  float rough = clamp(uFabricLobe.x + roughOffset * uFabricLobe.y + s.lost * 0.03, 0.4, 1.0);
-  float aniso = uFabricLobe.w;
+  float rough = clamp(vFabricLobe.x + roughOffset * uFabricDetail.x, 0.4, 1.0);
+  float aniso = vFabricLobe.z;
   vec3 grain = fabricToRig(vec3(0.0, 1.0, 0.0) * uFabricFrame);
   vec3 b = grain - dn * dot(grain, dn);
   b = dot(b, b) > 1e-4 ? normalize(b) : normalize(cross(dn, vec3(1.0, 0.0, 0.0)));
   vec3 t = cross(b, dn);
   float lobe = fabricLobe(dn, t, b, h, rough, aniso);
   float fillLobe = fabricLobe(dn, t, b, normalize(STUDIO_FILL_DIR + v), rough, aniso);
-  float spec = (lobe + 0.35 * fillLobe) * uFabricLobe.z;
+  float spec = (lobe + 0.35 * fillLobe) * vFabricLobe.y;
 
   float nv = clamp(dot(dn, v), 0.0, 1.0);
-  float sheen = fabricClothSheen(nv, uFabricSheen.y) * (0.4 + 0.8 * key) * uFabricSheen.x;
+  float sheen = fabricClothSheen(nv, vFabricResponse.x) * (0.4 + 0.8 * key) * vFabricLobe.w;
 
   // Lustre and bloom move light around the garment without shifting its average.
   float lustreLobe = exp(-14.0 * (1.0 - max(dot(dn, h), 0.0))) + 0.5 * exp(-14.0 * (1.0 - max(dot(dn, normalize(STUDIO_FILL_DIR + v)), 0.0)));
   float bloomLobe = 1.0 - smoothstep(0.25, 0.95, clamp(dot(n, v), 0.0, 1.0));
-  float form = (uFabricForm.x * (lustreLobe - FABRIC_LUSTRE_MEAN) + uFabricForm.y * (bloomLobe - FABRIC_BLOOM_MEAN)) * strength;
+  float form = (vFabricResponse.z * (lustreLobe - FABRIC_LUSTRE_MEAN) + vFabricResponse.w * (bloomLobe - FABRIC_BLOOM_MEAN)) * strength;
   float detail = relief + cavity;
   float modulation = 1.0 + clamp(detail + form, -0.35, 0.35);
   vec3 lit = albedo * studioShoulder(irradiance) * modulation;
@@ -288,7 +269,7 @@ vec3 fabricShade(vec3 albedo, vec3 viewNormal) {
   float neutral = base * (0.2 + 0.85 * spec) * contour;
   float cloth = base * 0.9 * sheen;
 
-  vec3 tint = mix(vec3(1.0), albedo / max(peak, 0.02), uFabricSheen.z * smoothstep(0.0, 0.08, peak));
+  vec3 tint = mix(vec3(1.0), albedo / max(peak, 0.02), vFabricResponse.y * smoothstep(0.0, 0.08, peak));
   vec3 added = (vec3(neutral) + tint * cloth) * guard;
   return min(lit + added, vec3(1.0));
 }
@@ -304,6 +285,21 @@ vec3 outgoingLight = uColorCheck > 0.5
 /** Adds fabric shading. Call after injectStudioLighting. */
 export function injectFabricShader(shader: THREE.WebGLProgramParametersWithUniforms, uniforms: FabricUniforms): void {
   Object.assign(shader.uniforms, uniforms)
+  shader.vertexShader = shader.vertexShader
+    .replace(
+      '#include <common>',
+      `#include <common>
+attribute vec4 ${FABRIC_LOBE_ATTRIBUTE};
+attribute vec4 ${FABRIC_RESPONSE_ATTRIBUTE};
+varying vec4 vFabricLobe;
+varying vec4 vFabricResponse;`,
+    )
+    .replace(
+      '#include <begin_vertex>',
+      `#include <begin_vertex>
+vFabricLobe = ${FABRIC_LOBE_ATTRIBUTE};
+vFabricResponse = ${FABRIC_RESPONSE_ATTRIBUTE};`,
+    )
   shader.fragmentShader = shader.fragmentShader.replace(
     '#include <lights_pars_begin>',
     `#include <lights_pars_begin>\n${FABRIC_PARS}`,

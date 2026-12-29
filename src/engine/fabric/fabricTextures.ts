@@ -123,14 +123,16 @@ function jerseyStitch(x: number, y: number, wid: number): number {
 function microField(structure: FabricStructure, n: number): Field {
   const jitter = noise(n, n, 3)
   const fibre = noise(128, 64, 5)
+  const drift = noise(6, 6, 6)
   switch (structure) {
     case 'jersey':
       return build((u, v, out) => {
-        const cx = u * n, cy = v * n
-        const i = Math.floor(cx), j = Math.floor(cy)
-        const amp = 0.9 + 0.2 * hash(wrap(i, n), wrap(j, n), 11)
-        const h = jerseyStitch(fract(cx), fract(cy), 0.24) * amp
-        out[0] = h + 0.05 * fibre(u, v)
+        // A slight wander and per-stitch variation keep the knit from looking machined.
+        const cx = u * n + 0.08 * drift(u, v), cy = v * n + 0.08 * drift(v, u)
+        const i = wrap(Math.floor(cx), n), j = wrap(Math.floor(cy), n)
+        const amp = 0.78 + 0.4 * hash(i, j, 11)
+        const h = jerseyStitch(fract(cx), fract(cy), 0.22 + 0.05 * hash(i, j, 14)) * amp
+        out[0] = h + 0.1 * fibre(u, v)
         out[1] = 0.5 - h + 0.4 * jitter(u, v)
       })
     case 'tricot':
@@ -177,11 +179,15 @@ function surfaceField(surface: FabricSurface): Field {
   const b = noise(16, 16, 22)
   switch (surface) {
     case 'heather': {
-      const slub = noise(20, 32, 23)
-      const fine = noise(32, 32, 24)
+      // Irregular yarn grain, slightly elongated along the knit columns.
+      const wale = noise(80, 32, 23)
+      const grain = noise(96, 72, 24)
+      const course = noise(40, 80, 31)
+      const w = noise(12, 12, 33)
       return build((u, v, out) => {
-        const s = slub(u, v) * 0.5 + fine(u, v) * 0.6
-        out[0] = a(u, v) * 0.6 + b(u, v) * 0.4 + s * 0.2
+        const wu = u + 0.006 * w(u, v), wv = v + 0.006 * w(v, u)
+        const s = wale(wu, wv) * 0.75 + grain(wu, wv) * 0.45 + course(u, v) * 0.2
+        out[0] = s
         out[1] = b(u, v) + s
         out[2] = s
       }, true)
