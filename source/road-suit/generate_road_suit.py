@@ -242,6 +242,37 @@ atlasW,atlasH=cal['atlas']['viewBox'][2:]
 uv=ev.uv_layers.new(name='TemplateAtlas',do_init=False);ev.uv_layers.active=ev.uv_layers[0]
 def smooth(t):
  t=float(np.clip(t,0,1));return t*t*(3-2*t)
+# Identify the actual connected raglan/sleeve attachment. The old map
+# selected different source coordinates on either side of the same mesh edge.
+# Lock both sides to a common projection at the join and ease into the
+# existing region-local maps away from it. All other UVs remain unchanged.
+import heapq
+vertex_regions={}
+adj={}
+for p in ev.polygons:
+ reg=regof(ev.materials[p.material_index].name)
+ if reg not in ('torso','leftSleeve','rightSleeve'):continue
+ ids=list(p.vertices)
+ for vi in ids:vertex_regions.setdefault(vi,set()).add(reg)
+ for i,j in zip(ids,ids[1:]+ids[:1]):
+  d=float(np.linalg.norm(vtx[i]-vtx[j]))
+  adj.setdefault(i,{})[j]=d
+  adj.setdefault(j,{})[i]=d
+seam_vertices=[vi for vi,r in vertex_regions.items() if 'torso' in r and bool(r&{'leftSleeve','rightSleeve'})]
+dist={vi:0. for vi in seam_vertices}
+queue=[(0.,vi) for vi in seam_vertices];heapq.heapify(queue)
+while queue:
+ d,i=heapq.heappop(queue)
+ if d>dist[i]+1e-8 or d>.065:continue
+ for j,w in adj.get(i,{}).items():
+  nd=d+w
+  if nd<dist.get(j,1e9) and nd<.065:dist[j]=nd;heapq.heappush(queue,(nd,j))
+# Measure the physical shirt/shorts sewing line in the original template
+# (source SVG units, fixed landmarks, not a detection of user artwork).
+waist_offsets=np.array([0,15,30,45,60,75,90,100,107])
+waist_y={'front':np.array([457.1,458.,459.,460.1,461.3,462.5,464.5,466.4,468.2]),
+         'back': np.array([490.0,489.3,488.1,486.8,484.8,482.5,479.3,478.0,477.7])}
+side_fraction=sum((waist_y[w][-2]-cal['views'][w]['artworkBounds'][1])/(cal['views'][w]['artworkBounds'][3]-cal['views'][w]['artworkBounds'][1]) for w in ('front','back'))*.5
 face_counts={'front':0,'back':0,'unpainted':0}
 for p in ev.polygons:
  reg=regof(ev.materials[p.material_index].name)
@@ -250,6 +281,11 @@ for p in ev.polygons:
   face_counts['unpainted']+=1;continue
  center=vtx[list(p.vertices)].mean(axis=0);zs,bs=prs[reg]
  midy=(np.interp(center[2],zs,bs[:,2])+np.interp(center[2],zs,bs[:,3]))*.5
+ if reg in ('leftSleeve','rightSleeve'):
+  tc,tb=prs['torso']
+  torso_mid=(np.interp(center[2],tc,tb[:,2])+np.interp(center[2],tc,tb[:,3]))*.5
+  w=smooth(1-float(np.mean([dist.get(i,.065) for i in p.vertices]))/.055)
+  midy=(1-w)*midy+w*torso_mid
  view='front' if center[1] <= midy else 'back';face_counts[view]+=1
  key=reg
  if reg=='collar' and view=='front':key='collarLeftHalf' if center[0]>0 else 'collarRightHalf'
@@ -282,6 +318,25 @@ for p in ev.polygons:
    sx=sl+(rr-sl)*frac
   else:
    sx=sl+(rr-sl)*(.035+.93*t)
+  if reg in ('torso','leftSleeve','rightSleeve') and vi in dist:
+   # One consistent source coordinate on both sides of the armhole,
+   # with eased correction confined to the attachment zone.
+   w=smooth(1-dist[vi]/.055)
+   raw_y=ab[1]+(geom_max-z)*scale
+   whole=sr[view]['whole']
+   l=np.interp(raw_y,whole[:,0],whole[:,1]);r=np.interp(raw_y,whole[:,0],whole[:,2])
+   join_x=float(np.clip(direct,l+.8,r-.8))
+   sx=(1-w)*sx+w*join_x
+   sy=(1-w)*sy+w*raw_y
+  if reg=='torso':
+   # Maintain front/back graphic height away from the waist/side seam.
+   # In a narrow vertical band the source sewing lines meet at the
+   # same physical height while the front/back centres remain as v1.0.
+   target=ab[1]+side_fraction*(ab[3]-ab[1])
+   lateral=smooth((abs(2*t-1)-.62)/.33)
+   band=smooth(1-abs(sy-target)/65.)
+   seam_y=float(np.interp(abs(sx-xc),waist_offsets,waist_y[view]))
+   sy+=lateral*band*(seam_y-target)
   uv.data[li].uv=(sx/atlasW,1-sy/atlasH)
 print('atlas owner counts',face_counts)
 # Fine zipper and rear pocket seams are separate optional detail meshes.
@@ -338,6 +393,6 @@ bpy.ops.wm.save_as_mainfile(filepath=str(out/'road-suit.blend'))
 # Geometry and metadata validation.
 ev.calc_loop_triangles()
 all_tris=sum(len(o.data.loop_triangles) for o in asset.objects if o.type=='MESH')
-cal['meshCalibration']={'mappingVersion':'1.0-road-suit-graphic-fidelity','uvAttribute':'TEXCOORD_1','panelUvAttribute':'TEXCOORD_0','blenderUvLayer':'TemplateAtlas','faceOwnership':'front or back assigned per exterior face; no view-dependent blending','faceCounts':face_counts,'torsoMapping':'uniform affine central mapping with contour correction at edges','limbMapping':'per-region half-wrap with shared global-height registration','geometryNotes':'short-sleeve connected shell, shared crotch bridge, hollow cuffs and leg openings, separate optional zipper/pocket details; unpainted interior and inner shorts strip'}
+cal['meshCalibration']={'mappingVersion':'1.1-road-suit-side-registration','uvAttribute':'TEXCOORD_1','panelUvAttribute':'TEXCOORD_0','blenderUvLayer':'TemplateAtlas','faceOwnership':'front or back assigned per exterior face; no view-dependent blending','faceCounts':face_counts,'torsoMapping':'v1.0 central projection with shared side waist registration and common armscye edge coordinates','limbMapping':'v1.0 per-region half-wrap with locally blended armscye projection','waistRegistration':{'sourceSeamOffsetsX':waist_offsets.tolist(),'sourceSeamY':{v:a.tolist() for v,a in waist_y.items()},'sharedSideHeightFraction':side_fraction},'geometryNotes':'short-sleeve connected shell, shared crotch bridge, hollow cuffs and leg openings, separate optional zipper/pocket details; unpainted interior and inner shorts strip'}
 (out/'road-suit-template-calibration.json').write_text(json.dumps(cal,separators=(',',':')))
 print('geometry',len(ev.vertices),len(ev.polygons),len(ev.loop_triangles),'height',height)
