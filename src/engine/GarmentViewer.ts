@@ -104,6 +104,7 @@ export class GarmentViewer {
   private innerColor: string | null = null
   private interiorColor = '#8d8a84'
   private zipperVisible = true
+  private pocketsVisible = true
   private readonly fabricZoom = { value: 0 }
   private fabricAssignment: { garmentId: string; assignment: FabricAssignment } | null = null
   private frameId = 0
@@ -111,6 +112,7 @@ export class GarmentViewer {
   private cameraAnim: { from: THREE.Spherical; to: THREE.Spherical; start: number } | null = null
   private readonly target = new THREE.Vector3(0, 0.41, 0)
   private frustumHeight = 1.15
+  private minFrustumWidth = 0
   private resizeObserver: ResizeObserver
   private reducedMotion = false
 
@@ -245,6 +247,7 @@ export class GarmentViewer {
     this.applyFabricMaterials()
     this.applyArtworkUniforms()
     this.setZipperVisible(this.zipperVisible)
+    this.setPocketsVisible(this.pocketsVisible)
     this.frameGarment()
     this.updateAlignmentOverlay()
     this.setCameraPreset('front-quarter', false)
@@ -377,6 +380,18 @@ export class GarmentViewer {
     this.zipperVisible = visible
     if (!this.garment) return
     const prefix = this.garment.config.zipperDetailPrefix ?? this.garment.config.detailPrefix
+    for (const object of this.garment.detailObjects) {
+      if (object.name.startsWith(prefix) || this.objectHasMaterialPrefix(object, prefix)) {
+        object.visible = visible
+      }
+    }
+  }
+
+  setPocketsVisible(visible: boolean): void {
+    this.pocketsVisible = visible
+    if (!this.garment?.config.pocketDetailToggle) return
+    const prefix = this.garment.config.pocketDetailPrefix
+    if (!prefix) return
     for (const object of this.garment.detailObjects) {
       if (object.name.startsWith(prefix) || this.objectHasMaterialPrefix(object, prefix)) {
         object.visible = visible
@@ -575,6 +590,7 @@ export class GarmentViewer {
     const configSizeY = configBounds.y[1] - configBounds.y[0]
     const configSizeX = configBounds.x[1] - configBounds.x[0]
     this.frustumHeight = Math.max(size.y * 1.38, size.x * 1.55, configSizeY * 1.38, configSizeX * 1.55, 0.9)
+    this.minFrustumWidth = this.garment.config.fitCameraToWidth ? Math.max(size.x, configSizeX) * 1.2 : 0
     const radius = Math.max(2.2, size.length() * 1.7)
     this.camera.near = 0.01
     this.camera.far = Math.max(20, radius * 6)
@@ -585,7 +601,7 @@ export class GarmentViewer {
   }
 
   private updateCameraFrustum(aspect: number): void {
-    const halfH = this.frustumHeight / 2
+    const halfH = Math.max(this.frustumHeight, this.minFrustumWidth / Math.max(aspect, 0.01)) / 2
     const halfW = halfH * aspect
     this.camera.left = -halfW
     this.camera.right = halfW
