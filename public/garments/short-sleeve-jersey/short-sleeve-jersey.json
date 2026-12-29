@@ -1,0 +1,153 @@
+{
+  "schemaVersion": 1,
+  "id": "short-sleeve-jersey",
+  "label": "Short-sleeve jersey",
+  "category": "Jerseys",
+  "model": "short-sleeve-jersey.glb",
+  "thumbnail": "short-sleeve-jersey-thumbnail.png",
+  "units": "meters",
+  "assetVersion": "1.0-jersey-calibrated",
+  "coordinateSystem": {
+    "up": "+Y",
+    "front": "+Z",
+    "wearerLeft": "+X",
+    "wearerRight": "-X"
+  },
+  "projection": {
+    "method": "orthographic-dual-projection",
+    "frontViewDirection": [
+      0,
+      0,
+      -1
+    ],
+    "backViewDirection": [
+      0,
+      0,
+      1
+    ],
+    "frontImageXDirection": [
+      1,
+      0,
+      0
+    ],
+    "backImageXDirection": [
+      -1,
+      0,
+      0
+    ],
+    "imageYDirection": [
+      0,
+      -1,
+      0
+    ],
+    "modelBounds": {
+      "x": [
+        -0.2767264246940613,
+        0.27672597765922546
+      ],
+      "y": [
+        0.016355501487851143,
+        0.6755297183990479
+      ],
+      "z": [
+        -0.12175507098436356,
+        0.11092870682477951
+      ]
+    },
+    "defaultFit": "contain-silhouette",
+    "notes": "Legacy fallback; calibrated atlas preferred."
+  },
+  "regions": [
+    {
+      "id": "body",
+      "material": "Fabric_Torso"
+    },
+    {
+      "id": "left-sleeve",
+      "material": "Fabric_WearerLeftSleeve"
+    },
+    {
+      "id": "right-sleeve",
+      "material": "Fabric_WearerRightSleeve"
+    },
+    {
+      "id": "collar",
+      "material": "Fabric_Collar"
+    },
+    {
+      "id": "left-cuff",
+      "material": "Fabric_WearerLeftCuff"
+    },
+    {
+      "id": "right-cuff",
+      "material": "Fabric_WearerRightCuff"
+    },
+    {
+      "id": "hem",
+      "material": "Fabric_Hem"
+    },
+    {
+      "id": "left-side-panel",
+      "material": "Fabric_WearerLeftSidePanel"
+    },
+    {
+      "id": "right-side-panel",
+      "material": "Fabric_WearerRightSidePanel"
+    },
+    {
+      "id": "back-pocket",
+      "material": "Fabric_BackPocket"
+    },
+    {
+      "id": "interior",
+      "material": "Fabric_Interior",
+      "projectArtwork": false,
+      "defaultColor": "#dad8d3"
+    }
+  ],
+  "detailPrefix": "Detail_",
+  "zipperDetailPrefix": "Detail_Zipper",
+  "pocketDetailPrefix": "Detail_Pocket",
+  "fabricDefaults": {
+    "upper": "#eee7dc",
+    "interior": "#dad8d3"
+  },
+  "statistics": {
+    "fabricVertices": 22548,
+    "fabricPolygons": 22552,
+    "glbTriangles": 49512
+  },
+  "status": "Original race-cut jersey visualization mesh; not production sewing pattern or fit simulation.",
+  "templateMapping": {
+    "enabled": true,
+    "method": "calibrated-template-atlas",
+    "calibration": "short-sleeve-jersey-template-calibration.json",
+    "templateId": "short-sleeve-jersey-illustrator-template-v1",
+    "atlasViewBox": [
+      0,
+      0,
+      512.36,
+      304.72
+    ],
+    "atlasWidth": 2048,
+    "atlasHeight": 1218,
+    "frontArtworkBounds": [
+      0.0,
+      0.0,
+      253.50682,
+      291.35509
+    ],
+    "backArtworkBounds": [
+      280.46141,
+      0.4455,
+      512.36,
+      304.72
+    ],
+    "uvAttribute": "TEXCOORD_1",
+    "panelUvAttribute": "TEXCOORD_0",
+    "textureFlipY": false,
+    "fallback": "base-fabric-color",
+    "status": "Verified actual exported GLB in Blender using supplied template artwork; browser integration not tested.",
+    "mappingVersion": "1.0-jersey-calibrated"
+  }
+}
