@@ -11,8 +11,10 @@ export interface FabricUniforms {
   /** Micro tiles per metre, micro period (m), normal strength, cavity. */
   uFabricMicroParams: { value: THREE.Vector4 }
   uFabricSurfaceParams: { value: THREE.Vector4 }
-  /** Pattern kind, repeats per metre, strength, close-up share. */
-  uFabricPattern: { value: THREE.Vector4 }
+  /** Pattern kind, repeats per metre, strength. */
+  uFabricPattern: { value: THREE.Vector3 }
+  /** Shared reveal of mid-scale detail, 0 in full view to 1 when zoomed in. */
+  uFabricZoom: { value: number }
   /** Lustre and bloom. */
   uFabricForm: { value: THREE.Vector2 }
   /** Roughness, roughness variation, specular strength, anisotropy. */
@@ -30,7 +32,8 @@ export function createFabricUniforms(): FabricUniforms {
     uFabricFrame: { value: new THREE.Matrix3() },
     uFabricMicroParams: { value: new THREE.Vector4(1, 1, 0, 0) },
     uFabricSurfaceParams: { value: new THREE.Vector4(1, 1, 0, 0) },
-    uFabricPattern: { value: new THREE.Vector4(0, 1, 0, 0) },
+    uFabricPattern: { value: new THREE.Vector3(0, 1, 0) },
+    uFabricZoom: { value: 0 },
     uFabricForm: { value: new THREE.Vector2() },
     uFabricLobe: { value: new THREE.Vector4(1, 0, 0, 0) },
     uFabricSheen: { value: new THREE.Vector4() },
@@ -47,10 +50,15 @@ export function setFabricPreset(uniforms: FabricUniforms, id: FabricPresetId, st
   uniforms.uFabricSurface.value = maps.surface
   uniforms.uFabricMicroParams.value.set(1 / (pitch * p.repeats), period, p.normalStrength, p.cavity)
   uniforms.uFabricSurfaceParams.value.set(1000 / p.surfaceTileMm, p.surfaceFeatureMm / 1000, p.surfaceNormal, p.surfaceCavity)
-  uniforms.uFabricPattern.value.set(PATTERN_INDEX[p.pattern], 1000 / p.patternPitchMm, p.patternStrength, p.patternCloseUp)
+  uniforms.uFabricPattern.value.set(PATTERN_INDEX[p.pattern], 1000 / p.patternPitchMm, p.patternStrength)
   uniforms.uFabricForm.value.set(p.lustre, p.bloom)
   uniforms.uFabricLobe.value.set(p.roughness, p.roughnessVariation, p.specular, p.anisotropy)
   uniforms.uFabricSheen.value.set(p.sheen, p.sheenRoughness, p.sheenTint, strength)
+}
+
+/** Maps camera zoom to the reveal of mid-scale fabric detail. */
+export function fabricZoomReveal(zoom: number): number {
+  return THREE.MathUtils.smoothstep(zoom, 1.2, 3.5)
 }
 
 /** Aligns the fabric grain of a limb panel with its axis. */
@@ -71,13 +79,20 @@ uniform sampler2D uFabricSurface;
 uniform mat3 uFabricFrame;
 uniform vec4 uFabricMicroParams;
 uniform vec4 uFabricSurfaceParams;
-uniform vec4 uFabricPattern;
+uniform vec3 uFabricPattern;
+uniform float uFabricZoom;
 uniform vec2 uFabricForm;
 uniform vec4 uFabricLobe;
 uniform vec4 uFabricSheen;
 
 const float FABRIC_LUSTRE_MEAN = 0.3;
 const float FABRIC_BLOOM_MEAN = 0.22;
+// Share of mid-scale detail that remains in the full-garment view.
+const float FABRIC_DISTANT = 0.18;
+
+float fabricReveal() {
+  return mix(FABRIC_DISTANT, 1.0, uFabricZoom);
+}
 
 vec4 fabricDecode(vec4 t) {
   return (t * 255.0 - 128.0) / 127.0;
@@ -114,7 +129,7 @@ void fabricLayer(sampler2D map, vec4 params, vec2 uv, vec2 dx, vec2 dy, float fo
 
 // Attenuation of a pure sinusoid sampled with f periods per pixel.
 float fabricWave(float f) {
-  return 1.0 - smoothstep(0.24, 0.4, f);
+  return 1.0 - smoothstep(0.2, 0.34, f);
 }
 
 // Box-filtered pulse train of duty d, returned with its mean removed.
@@ -132,8 +147,7 @@ vec3 fabricPattern(vec2 p, vec2 dx, vec2 dy) {
   float scale = uFabricPattern.y;
   vec2 q = p * scale;
   vec2 f = vec2(length(vec2(dx.x, dy.x)), length(vec2(dx.y, dy.y))) * scale;
-  float fm = max(f.x, f.y);
-  float amp = uFabricPattern.z * mix(uFabricPattern.w, 1.0, smoothstep(0.03, 0.12, fm));
+  float amp = uFabricPattern.z * fabricReveal();
   const float TAU = 6.2831853;
   if (kind < 1.5) {
     // Staggered mesh cells of an engineered knit.
@@ -149,8 +163,8 @@ vec3 fabricPattern(vec2 p, vec2 dx, vec2 dy) {
     float d = 0.16;
     vec2 l = vec2(fabricPulse(q.x, f.x, d), fabricPulse(q.y, f.y, d));
     vec2 k = vec2(fabricWave(f.x * 1.3), fabricWave(f.y * 1.3));
-    // Widen thin lines' weight as they shrink so the grid stays legible.
-    vec2 gain = 1.6 + 6.0 * min(f, vec2(0.2));
+    // Partly compensate thin lines as they shrink below a pixel.
+    vec2 gain = 1.6 + 3.0 * min(f, vec2(0.2));
     return vec3(-dot(l * k, gain), 0.0, 0.0) * amp;
   }
   float k = fabricWave(f.x);
@@ -164,7 +178,8 @@ void fabricPlane(vec2 p, vec2 dx, vec2 dy, vec3 t, vec3 b, float w, inout Fabric
   float ss = uFabricSurfaceParams.x;
   fabricLayer(uFabricMicro, uFabricMicroParams, p * sm, dx * sm, dy * sm, footprint, t, b, w, s);
   float keep = s.lost;
-  fabricLayer(uFabricSurface, uFabricSurfaceParams, p * ss, dx * ss, dy * ss, footprint, t, b, w, s);
+  vec4 surface = uFabricSurfaceParams * vec4(1.0, 1.0, fabricReveal(), fabricReveal());
+  fabricLayer(uFabricSurface, surface, p * ss, dx * ss, dy * ss, footprint, t, b, w, s);
   s.lost = keep;
   vec3 pat = fabricPattern(p, dx, dy) * w;
   s.pattern += pat.x;
@@ -268,7 +283,7 @@ vec3 fabricShade(vec3 albedo, vec3 viewNormal) {
   float modulation = 1.0 + clamp(detail + form, -0.35, 0.35);
   vec3 lit = albedo * studioShoulder(irradiance) * modulation;
 
-  float fibre = 1.0 + clamp(detail * 5.0 + form * 4.0, -0.8, 0.8);
+  float fibre = 1.0 + clamp(detail * 3.5 + form * 3.0, -0.6, 0.6);
   float base = STUDIO_SHEEN * occlusion * fibre;
   float neutral = base * (0.2 + 0.85 * spec) * contour;
   float cloth = base * 0.9 * sheen;

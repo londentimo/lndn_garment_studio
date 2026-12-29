@@ -28,7 +28,7 @@ import {
 import { FABRIC_PRESETS, type FabricPresetId } from '../materials/fabricPresets'
 import { defaultFabricAssignment, defaultFabricPreset, type FabricAssignment } from '../materials/fabricRegions'
 import { assignFabricFrames } from './fabric/fabricFrames'
-import { setFabricPreset } from './fabric/fabricShader'
+import { fabricZoomReveal, setFabricPreset } from './fabric/fabricShader'
 import { disposeFabricMaps } from './fabric/fabricTextures'
 import { fallbackArtworkLandmarks } from '../artwork/landmarks'
 import {
@@ -104,6 +104,7 @@ export class GarmentViewer {
   private innerColor: string | null = null
   private interiorColor = '#8d8a84'
   private zipperVisible = true
+  private readonly fabricZoom = { value: 0 }
   private fabricAssignment: { garmentId: string; assignment: FabricAssignment } | null = null
   private frameId = 0
   private disposed = false
@@ -204,6 +205,7 @@ export class GarmentViewer {
         std.name = name
         if (!isDetail) {
           const local = applyProjectionShader(std, uniforms, !isInterior, regionKindFromMaterial(name))
+          local.fabric.uFabricZoom = this.fabricZoom
           if (region) fabricPanels.push({ regionId: region.id, mesh: object, uniforms: local.fabric })
           std.userData.projectArtwork = !isInterior
           fabricMaterials.push(std)
@@ -548,6 +550,7 @@ export class GarmentViewer {
     const dz = this.camera.position.z - this.controls.target.z
     const length = Math.hypot(dx, dz)
     if (length > 1e-4) this.lighting.uStudioYaw.value.set(dx / length, dz / length)
+    this.fabricZoom.value = fabricZoomReveal(this.camera.zoom)
     this.renderer.render(this.scene, this.camera)
   }
 
